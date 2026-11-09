@@ -1,5 +1,5 @@
 import { api } from '../api';
-import { layerAt, pack } from '../character';
+import { layerAt, pack, poseHitAt } from '../character';
 import { actionForArea, areaAt } from '../character/actions';
 import { GRID_HEIGHT, GRID_WIDTH, ORIGIN_X, ORIGIN_Y } from '../sprite';
 import { runAction } from './behavior';
@@ -14,7 +14,8 @@ const areaUnder = (canvas: HTMLCanvasElement, event: MouseEvent) => {
   const rect = canvas.getBoundingClientRect();
   const x = ((event.clientX - rect.left) / rect.width) * GRID_WIDTH - ORIGIN_X;
   const y = ((event.clientY - rect.top) / rect.height) * GRID_HEIGHT - ORIGIN_Y;
-  return areaAt(pack, Math.floor(x), Math.floor(y), layerAt);
+  const p = poseHitAt(x, y);
+  return p !== undefined ? p ?? undefined : areaAt(pack, Math.floor(x), Math.floor(y), layerAt);
 };
 
 export const installPetInput = (canvas: HTMLCanvasElement, onClick: () => void) => {

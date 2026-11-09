@@ -30,3 +30,12 @@ export const pickLine = (lines: string[] | undefined, last: string | undefined, 
   const pool = lines.length > 1 ? lines.filter((l) => l !== last) : lines;
   return pool[Math.floor(random() * pool.length)];
 };
+
+// Hit area under a point for a pose that carries its own boxes (first match in
+// object order). x, y are in sprite coordinates; the pose is drawn at (dx, dy)
+// and mirrored across a frame `w` wide when flipped.
+export const hitInPose = (hit: Record<string, Box[]>, x: number, y: number, view: { dx: number; dy: number; flip: boolean; w: number }) => {
+  const fx = view.flip ? view.w - 1 - Math.floor(x - view.dx) : Math.floor(x - view.dx);
+  const fy = Math.floor(y - view.dy);
+  return Object.entries(hit).find(([, boxes]) => inside(boxes, fx, fy))?.[0];
+};

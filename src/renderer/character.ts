@@ -2,6 +2,7 @@ import lilaPack from '../../assets/characters/lila/character.json';
 import { t } from '../i18n';
 import lilaSheet from '../../assets/characters/lila/sheet.png';
 import { hasFace, layerCells, recolorsFor, validatePack, type Avatar, type Move } from './character/pack';
+import { hitInPose } from './character/actions';
 import { withModStates } from './character/mods';
 import type { Mod } from '../shared/mods';
 import { applyMoves, blank, clipTo, crop, hexToPixel, over, recolor, rimUnder, shift, type Pixels } from './character/pixels';
@@ -212,7 +213,7 @@ export const drawCharacter = (ctx: CanvasRenderingContext2D, x: number, y: numbe
   // Mirrored head directions and flipped frames (see drawView).
   const { head, moves, flip } = drawView(pack, pose);
   const { canvas: frame, owner, ids } = frameFor(opts.avatar, pose.face, moves, head, pose.pose);
-  shown = { owner, ids, dx: pose.dx, dy: pose.dy + opts.bob, flip };
+  shown = { owner, ids, dx: pose.dx, dy: pose.dy + opts.bob, flip, pose: pose.pose };
   const left = (x + pose.dx) * scale;
   const top = (y + pose.dy + opts.bob) * scale;
   ctx.save();
@@ -233,7 +234,7 @@ export const drawCharacter = (ctx: CanvasRenderingContext2D, x: number, y: numbe
 };
 
 // The hit-area layer on top at frame pixel (x, y) of the last drawn frame.
-let shown: { owner: Uint8Array; ids: string[]; dx: number; dy: number; flip: boolean } | null = null;
+let shown: { owner: Uint8Array; ids: string[]; dx: number; dy: number; flip: boolean; pose?: string } | null = null;
 export const layerAt = (x: number, y: number) => {
   if (!shown) return undefined;
   const fx = shown.flip ? W - 1 - Math.floor(x - shown.dx) : Math.floor(x - shown.dx);
@@ -243,3 +244,12 @@ export const layerAt = (x: number, y: number) => {
 };
 
 export const characterReady = ready;
+
+// The area under (x, y) by the hit boxes of the pose being shown: undefined
+// when that pose has none (use the pack's areas), null when it has and none match.
+export const poseHitAt = (x: number, y: number): string | null | undefined => {
+  const def = shown?.pose ? pack.poses?.[shown.pose] : undefined;
+  const hit = typeof def === 'object' ? def.hit : undefined;
+  if (!shown || !hit) return undefined;
+  return hitInPose(hit, x, y, { dx: shown.dx, dy: shown.dy, flip: shown.flip, w: W }) ?? null;
+};

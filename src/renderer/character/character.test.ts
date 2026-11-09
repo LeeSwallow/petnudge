@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import lila from '../../../assets/characters/lila/character.json';
 import { selectableOutfits } from '../../domain/character/outfits';
 import { avatarFor, defaultSettings } from '../../shared/settings';
-import { faceTurns, layerCells, recolorsFor, resolveHead, validatePack, variantOf, type CharacterPack } from './pack';
+import { faceTurns, layerCells, recolorsFor, resolveHead, validatePack, variantOf, type Box, type CharacterPack } from './pack';
 import { applyMoves, blank, clipTo, hexToPixel, moveRegion, over, recolor, rimUnder, shift, type Pixels } from './pixels';
 import { drawView, frameAt, isBlinking, poseAt, stateLength, talkFace } from './timeline';
-import { actionForArea, areaAt, menuActions, pickLine } from './actions';
+import { actionForArea, areaAt, hitInPose, menuActions, pickLine } from './actions';
 
 const makePack = (): CharacterPack => ({
   format: 'study-pet-character@2',
@@ -447,5 +447,26 @@ describe('lila walking in a chosen outfit (#50)', () => {
     );
     // a combination with no walk drawing walks in the closest one
     expect(walkCells(choose({ outer: 'cardigan', headwear: 'catphones' }))[0]).toEqual(['pose.walk1.cardigan']);
+  });
+
+  it('hitInPose matches a box', () => {
+    const hit = { head: [[2, 0, 6, 3]] as Box[], belly: [[2, 3, 6, 8]] as Box[] };
+    const view = { dx: 0, dy: 0, flip: false, w: 8 };
+    expect(hitInPose(hit, 3, 1, view)).toBe('head');
+    expect(hitInPose(hit, 3, 5, view)).toBe('belly');
+    expect(hitInPose(hit, 7, 1, view)).toBeUndefined();
+  });
+
+  it('hitInPose flips', () => {
+    const hit = { head: [[0, 0, 2, 2]] as Box[] };
+    const view = { dx: 0, dy: 0, flip: true, w: 8 };
+    expect(hitInPose(hit, 7, 0, view)).toBe('head');
+    expect(hitInPose(hit, 0, 0, view)).toBeUndefined();
+  });
+
+  it('hitInPose follows dx/dy', () => {
+    const hit = { head: [[0, 0, 1, 1]] as Box[] };
+    expect(hitInPose(hit, 2, -1, { dx: 2, dy: -1, flip: false, w: 8 })).toBe('head');
+    expect(hitInPose(hit, 0, 0, { dx: 2, dy: -1, flip: false, w: 8 })).toBeUndefined();
   });
 });
