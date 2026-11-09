@@ -2,6 +2,7 @@ import { clipFromCells, type Clip, type ClipName } from '../../domain/character/
 import { cutToPart, type CutTarget, type Mask } from '../../domain/character/cutout';
 import { createHistory, canRedo as historyCanRedo, canUndo as historyCanUndo, record, redo as historyRedo, undo as historyUndo, type RecordOptions } from '../../domain/character/history';
 import { importLayers, type NamedPicture, type Placed } from '../../domain/character/layered';
+import { MAX_COLORS, paletteOf } from '../../domain/character/palette';
 import { findPart, type BodyKind, type CharacterDraft, type Role } from '../../domain/character/parts';
 import type { Pixels } from '../../domain/character/pixels';
 import * as placement from '../../domain/character/placement';
@@ -52,6 +53,13 @@ import { groundOf } from '../../domain/character/sheet';
 //   setUnderlay(name, pixels) (canvas-sized) / removeUnderlay()
 //   cutInto(target, mask)     the selected drawn pixels of `rest` into a part, a variant
 //                             or a new part (cutout.ts), at the same positions
+// The palette (#26): the colour chips the drawing tools pick from.
+//   editor.palette    string[] — the draft's own chips, else the colours of its pictures
+//   setPalette(colors | undefined)  one step; undefined: back to the pictures' colours
+//   editor.colors     { primary, secondary } — slots in the colour row: 0 is transparent (the
+//                     eraser), n is palette[n - 1]; secondary starts at 0
+//   editor.paletteOnly  keep drawing to the palette's colours (default on; Task 12 reads it)
+// swapColors(), setColors(change) and togglePaletteOnly() are view state: no undo, not saved.
 // Not undoable, not saved (view state of this window): select, setHover,
 // toggleHidden, toggleLocked, toggleUnderlay (editor.underlayShown);
 // reset(draft?) starts over with an empty history and no underlay.
@@ -65,6 +73,9 @@ let selected = $state<string | null>(null);
 let hovered = $state<string | null>(null);
 let hidden = $state.raw<ReadonlySet<string>>(new Set());
 let locked = $state.raw<ReadonlySet<string>>(new Set());
+let colors = $state({ primary: 1, secondary: 0 });
+let paletteOnly = $state(true);
+const palette = $derived(paletteOf(history.present.draft));
 
 export const editor = {
   get draft() {
@@ -94,6 +105,15 @@ export const editor = {
   get hovered() {
     return hovered;
   },
+  get palette() {
+    return palette;
+  },
+  get colors() {
+    return colors;
+  },
+  get paletteOnly() {
+    return paletteOnly;
+  },
   clip(name: ClipName): Clip | undefined {
     return history.present.draft.clips?.[name];
   }
@@ -111,6 +131,7 @@ const clearView = () => {
   selected = hovered = null;
   hidden = new Set();
   locked = new Set();
+  colors = { primary: 1, secondary: 0 };
 };
 
 export const reset = (start: CharacterDraft = placement.emptyDraft()) => {
@@ -137,6 +158,15 @@ export const toggleHidden = (id: string) => {
 export const toggleLocked = (id: string) => {
   locked = toggled(locked, id);
 };
+export const swapColors = () => {
+  colors = { primary: colors.secondary, secondary: colors.primary };
+};
+export const setColors = (change: Partial<typeof colors>) => {
+  colors = { ...colors, ...change };
+};
+export const togglePaletteOnly = () => {
+  paletteOnly = !paletteOnly;
+};
 export const toggleUnderlay = () => {
   underlayShown = !underlayShown;
 };
@@ -144,6 +174,16 @@ export const toggleUnderlay = () => {
 export const setPart = (id: string, pixels: Pixels, variant?: string) => {
   commit(placement.setPixels(draft(), id, pixels, variant));
   selected = id;
+};
+export const setPalette = (next: string[] | undefined) => {
+  const chosen = next && next.slice(0, MAX_COLORS);
+  const now = draft().palette;
+  if (chosen ? now?.length === chosen.length && chosen.every((c, i) => c === now[i]) : !now) return;
+  const { palette: _, ...without } = draft();
+  commit(chosen ? { ...without, palette: chosen } : without);
+  // Keep the chosen slots on a chip that is still there.
+  const last = editor.palette.length;
+  if (colors.primary > last || colors.secondary > last) colors = { primary: Math.min(colors.primary, last), secondary: Math.min(colors.secondary, last) };
 };
 export const clearPart = (id: string) => commit(placement.clearPart(draft(), id));
 

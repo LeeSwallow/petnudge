@@ -7,10 +7,11 @@ import { sliceSheet, type SheetGrid } from '../../domain/character/sheet';
 import { editorApi } from './api';
 import { cutout, loadUnderlay } from './cutout.svelte';
 import { editor, reset, setPart } from './draft.svelte';
+import { useImportedPalette } from './palette.svelte';
 import { bringInSheet, imports, openLayered, sheetRows } from './imports.svelte';
 import { frameNow, hitNow, motion, onionNow, selectClip, selectFrame, setHitNow } from './motion.svelte';
 import { notice } from './pictures.svelte';
-import type { ImportedImage, ImportedLayers, TestImportKind } from '../../domain/character-editor/ipc';
+import type { ImportedImage, ImportedLayers, ImportedPalette, TestImportKind } from '../../domain/character-editor/ipc';
 
 // A dev-only door for scripts/editor-check.mjs (#58): puts pictures in parts
 // without the import UI and reads the draft back. #57 adds `importBytes`: a
@@ -22,6 +23,7 @@ import type { ImportedImage, ImportedLayers, TestImportKind } from '../../domain
 // `grid`, rows given actions (`rows`: row index → action), the empty cells
 // left out, brought in as the sheet dialog's 불러오기 does; `openSheet` opens
 // the sheet dialog on the bytes instead, as 시트 불러오기 does after the file picker.
+// `importPalette(name, bytes)`: a palette file (.hex, .gpl, .png) read by main and taken as the palette.
 // `motion` reads the 동작 tab (the action, its frame, playback, the onion
 // frames drawn); `selectClip` / `selectFrame` choose there as a click does;
 // `drawHit` adds a touch box to an area of the frame shown, as a drag there does.
@@ -33,6 +35,7 @@ export type EditorTestHooks = {
   importBytes(kind: TestImportKind, name: string, bytes: ArrayLike<number>): Promise<string>;
   importSheet(bytes: ArrayLike<number>, grid: SheetGrid, rows: Record<number, ClipName>, facing?: 'left' | 'right'): Promise<string>;
   openSheet(bytes: ArrayLike<number>): Promise<string>;
+  importPalette(name: string, bytes: ArrayLike<number>): Promise<string>;
   motion(): { clip: string; frame: number; playing: boolean; onion: number[] };
   selectClip(name: ClipName): void;
   selectFrame(i: number): void;
@@ -53,6 +56,10 @@ export type EditorTestHooks = {
     hidden: string[];
     locked: string[];
     hovered: string | null;
+    palette: string[];
+    hasPalette: boolean;
+    colors: { primary: number; secondary: number };
+    paletteOnly: boolean;
     underlay: { name: string; rest: number[] | null; restCount: number; shown: boolean } | null;
     tool: string;
     picked: number;
@@ -112,6 +119,13 @@ export const installTestHooks = (target: Window = window) => {
       imports.sheet = result.value as ImportedImage;
       return 'ok';
     },
+    importPalette: async (name, bytes) => {
+      const result = await editorApi.testImport!('palette', name, Uint8Array.from(bytes));
+      if (!result.ok) return result.error.message;
+      notice.text = '';
+      useImportedPalette(result.value as ImportedPalette);
+      return notice.text.includes('가져왔어요') ? 'ok' : notice.text;
+    },
     motion: () => ({ clip: motion.clip, frame: frameNow(), playing: motion.playing, onion: onionNow().map((o) => o.index) }),
     selectClip: (name) => selectClip(name),
     selectFrame: (i) => selectFrame(i),
@@ -133,6 +147,10 @@ export const installTestHooks = (target: Window = window) => {
         hidden: [...editor.hidden],
         locked: [...editor.locked],
         hovered: editor.hovered,
+        palette: [...editor.palette],
+        hasPalette: !!draft.palette,
+        colors: { ...editor.colors },
+        paletteOnly: editor.paletteOnly,
         underlay: editor.underlay && {
           name: editor.underlay.name,
           rest: bounds(editor.underlay.rest) ?? null,

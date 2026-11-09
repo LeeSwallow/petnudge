@@ -7,6 +7,7 @@ import { decodePng } from '../../scripts/character/png.mjs';
 import { readPxo } from '../../scripts/character/pxo.mjs';
 import { convertPack, type Converted } from '../domain/character/convert';
 import type { CharacterPack } from '../domain/character/pack';
+import type { ImportedPalette } from '../domain/character-editor/ipc';
 import type { Pixels } from '../domain/character/pixels';
 import { CANVAS_LIMITS } from '../domain/character/parts';
 import { draftFromPack } from '../domain/character/reopen';
@@ -50,6 +51,20 @@ export const sheetFromPng = (name: string, bytes: Uint8Array): ImportedImage => 
   const { width, height, rgba } = decodePng(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length));
   if (width > MAX_SHEET || height > MAX_SHEET) throw new Error(t('error.editor.sheetTooBig', { w: width, h: height, max: MAX_SHEET }));
   return { name, pixels: rgbaPixels(width, height, rgba) };
+};
+
+// A palette file's bytes: a PNG (read as a sheet, one colour per pixel later) or text (.hex, .gpl; parsed by the editor).
+export const MAX_PALETTE_BYTES = 256 * 1024;
+export const paletteFromBytes = (name: string, bytes: Uint8Array): ImportedPalette => {
+  if (path.extname(name).toLowerCase() === '.png') return sheetFromPng(name, bytes);
+  if (bytes.length > MAX_PALETTE_BYTES) throw new Error(t('error.editor.paletteFile'));
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error(t('error.editor.paletteFile'));
+  }
+  return { name, text };
 };
 
 const layeredKind = (file: string) => {

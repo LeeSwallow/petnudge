@@ -99,6 +99,8 @@ export type EditorMeta = {
   body?: { kind: 'biped' | 'legless'; merged: boolean };
   parts?: EditorPartMeta[];
   clips?: Record<string, { kind: 'frames'; facing?: 'left' | 'right' }>;
+  // The editor's colour chips, when the author set them.
+  palette?: string[];
 };
 
 export type CharacterPack = {

@@ -50,6 +50,8 @@ export type CharacterDraft = {
   expressions?: Record<string, Record<string, string>>;
   // Actions drawn frame by frame (#26); the rest stay template moves.
   clips?: Partial<Record<ClipName, Clip>>;
+  // The colour chips to draw with ('#rrggbb', '#rrggbbaa'); absent: the colours of the pictures (palette.ts).
+  palette?: string[];
 };
 
 export const ROOT = 'root';

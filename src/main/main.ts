@@ -29,7 +29,7 @@ import { createTray } from './tray';
 import { CHAT_SHORTCUT, RESET_SHORTCUT, type TrayAction } from './trayMenu';
 import { createEditorWindow } from './editorWindow';
 import { installEditorIpc } from './editorIpc';
-import { characterDraft, imageFromPng, layersFromBytes, layersFromFile, MAX_IMAGE_BYTES, sheetFromPng } from './editorImport';
+import { characterDraft, imageFromPng, layersFromBytes, layersFromFile, MAX_IMAGE_BYTES, MAX_PALETTE_BYTES, paletteFromBytes, sheetFromPng } from './editorImport';
 import { OPEN_EDITOR_CHANNEL } from '../domain/character-editor/ipc';
 const NOW_PLAYING_POLL_MS = 2000;
 
@@ -567,6 +567,26 @@ installEditorIpc({
     if ((await stat(file)).size > MAX_IMAGE_BYTES) throw new Error(t('error.editor.imageFile'));
     return sheetFromPng(path.basename(file), await readFile(file));
   },
+  importPalette: async () => {
+    const file = await pickForEditor(t('dialog.importPalette'), [{ name: t('dialog.paletteFiles'), extensions: ['hex', 'gpl', 'png'] }]);
+    if (!file) return null;
+    if ((await stat(file)).size > MAX_IMAGE_BYTES) throw new Error(t('error.editor.imageFile'));
+    return paletteFromBytes(path.basename(file), await readFile(file));
+  },
+  exportPalette: async (name, text) => {
+    if (typeof name !== 'string' || typeof text !== 'string' || text.length > MAX_PALETTE_BYTES) throw new Error(t('error.editor.paletteFile'));
+    const ext = path.extname(name).slice(1).toLowerCase();
+    const parent = editor.current();
+    const options: Electron.SaveDialogOptions = {
+      title: t('dialog.exportPalette'),
+      defaultPath: path.join(app.getPath('documents'), path.basename(name)),
+      filters: [{ name: t('dialog.paletteFiles'), extensions: [ext === 'gpl' ? 'gpl' : 'hex'] }]
+    };
+    const { canceled, filePath } = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options);
+    if (canceled || !filePath) return null;
+    await writeFile(filePath, text, 'utf8');
+    return path.basename(filePath);
+  },
   importCharacter: async (id) => characterDraft(await characters.sourceOf(id)),
   // The editor check's door: the same imports from bytes, never in a normal run.
   testImport: editorTest
@@ -574,6 +594,7 @@ installEditorIpc({
         if (typeof name !== 'string' || !(bytes instanceof Uint8Array)) throw new Error('test import: name and bytes expected');
         if (kind === 'image') return imageFromPng(name, bytes);
         if (kind === 'sheet') return sheetFromPng(name, bytes);
+        if (kind === 'palette') return paletteFromBytes(name, bytes);
         if (kind === 'layered') return { name, layers: await layersFromBytes(name, bytes) };
         throw new Error(`test import: unknown kind ${String(kind)}`);
       }

@@ -14,6 +14,10 @@ export const EDITOR_CHANNEL = {
   importLayered: 'editor:import-layered',
   // A sprite sheet PNG, bigger than the canvas (up to 4096 a side); the editor cuts it into frames.
   importSheet: 'editor:import-sheet',
+  // A palette file (.hex, .gpl or .png) picked in a dialog; a PNG comes as pixels, the others as text.
+  importPalette: 'editor:import-palette',
+  // The text of a palette file, written where a save dialog says (answers the file name, null when cancelled).
+  exportPalette: 'editor:export-palette',
   // Another character's parts as a standard draft (@2 packs converted).
   importCharacter: 'editor:import-character',
   // Filled by a later issue (#26 F); they answer not_implemented for now.
@@ -25,7 +29,7 @@ export type EditorChannel = (typeof EDITOR_CHANNEL)[keyof typeof EDITOR_CHANNEL]
 // The editor check's door (#57): the same imports from bytes instead of a
 // file dialog. Main installs it only under PETNUDGE_EDITOR_TEST=1.
 export const EDITOR_TEST_IMPORT_CHANNEL = 'editor:test-import';
-export type TestImportKind = 'image' | 'layered' | 'sheet';
+export type TestImportKind = 'image' | 'layered' | 'sheet' | 'palette';
 
 // The pet window's way to open the editor (petApi.openEditor).
 export const OPEN_EDITOR_CHANNEL = 'editor:open';
@@ -44,6 +48,7 @@ export const notImplemented = (what: string): EditorResult<never> => editorFailu
 // size (at most the largest canvas, 160×192); the editor fits them to its canvas.
 export type ImportedImage = { readonly name: string; readonly pixels: Pixels };
 export type ImportedLayers = { readonly name: string; readonly layers: readonly { readonly name: string; readonly pixels: Pixels }[] };
+export type ImportedPalette = { readonly name: string; readonly text: string } | { readonly name: string; readonly pixels: Pixels };
 export type ImportedCharacter = { readonly draft: CharacterDraft; readonly dropped: readonly { readonly name: string; readonly reason: string }[] };
 
 export type EditorCharacter = { readonly id: string; readonly name: string; readonly builtin: boolean };

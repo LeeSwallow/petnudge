@@ -16,7 +16,9 @@ const editorMeta = z.object({
   body: z.object({ kind: z.enum(['biped', 'legless']), merged: z.boolean() }).optional(),
   parts: z.array(z.object({ id: name, label: z.string().max(40), parent: name, role: name.optional(), pivot: z.tuple([integer.min(0), integer.min(0)]).optional() })).max(64).optional(),
   // Which states are frame clips (#26), read back with the poses they show.
-  clips: z.record(name, z.object({ kind: z.literal('frames'), facing: z.enum(['left', 'right']).optional() })).optional()
+  clips: z.record(name, z.object({ kind: z.literal('frames'), facing: z.enum(['left', 'right']).optional() })).optional(),
+  // The colour chips (#rrggbb, or #rrggbbaa with an alpha).
+  palette: z.array(z.string().regex(/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/)).max(64).optional()
 });
 // Per-language data (#77): a plain value in the pack's `lang`, or one per
 // language code ({ ko, en, ja, … }).

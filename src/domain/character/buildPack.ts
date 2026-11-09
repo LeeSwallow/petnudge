@@ -256,7 +256,7 @@ export const buildPack = (draft: CharacterDraft): BuiltPack => {
   const persona = draft.persona?.trim();
   const pack: CharacterPack = {
     format: 'study-pet-character@3',
-    editor: { version: 1, body: { ...draft.body }, parts: meta, ...(clips.length ? { clips: clipMeta } : {}) },
+    editor: { version: 1, body: { ...draft.body }, parts: meta, ...(clips.length ? { clips: clipMeta } : {}), ...(draft.palette ? { palette: [...draft.palette] } : {}) },
     id: draft.id,
     name: draft.name.trim(),
     ...(persona ? { persona } : {}),

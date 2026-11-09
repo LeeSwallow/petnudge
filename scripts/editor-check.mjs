@@ -269,7 +269,7 @@ try {
   windows.push(editor);
 
   await check('editor: own page, editorApi only (no petApi)', editor, `return [document.title, typeof window.editorApi, typeof window.petApi, Object.keys(window.editorApi).sort()];`,
-    ['캐릭터 에디터', 'object', 'undefined', ['apply', 'close', 'importCharacter', 'importImage', 'importLayered', 'importSheet', 'listCharacters', 'log', 'save', 'testImport']]);
+    ['캐릭터 에디터', 'object', 'undefined', ['apply', 'close', 'exportPalette', 'importCharacter', 'importImage', 'importLayered', 'importPalette', 'importSheet', 'listCharacters', 'log', 'save', 'testImport']]);
   await check('editor: an ordinary window about 960×640', editor, `return [outerWidth >= 900 && outerWidth <= 1000, outerHeight >= 600 && outerHeight <= 700];`, [true, true]);
   await check('editor: the three panes render, in order', editor, `return [$$('[data-pane]').map((e) => e.dataset.pane), $$('[data-pane]').map(shown), $$('[data-pane] h2').map((e) => e.firstChild.textContent.trim())];`,
     [['slots', 'canvas', 'preview'], [true, true, true], ['레이어', '캔버스', '미리보기']]);
@@ -293,7 +293,7 @@ try {
   await check('editor: save and apply answer not_implemented', editor, `const rs = await Promise.all([editorApi.save(), editorApi.apply()]); return rs.map((r) => r.ok === false && r.error.code);`, Array(2).fill('not_implemented'));
 
   // Placement and undo (#58), with two synthetic parts put in over the test hooks.
-  await check('editor: test hooks are on under PETNUDGE_EDITOR_TEST', editor, `return [new URLSearchParams(location.search).get('test'), typeof window.__editorTest, Object.keys(window.__editorTest).sort()];`, ['1', 'object', ['drawHit', 'importBytes', 'importSheet', 'motion', 'openSheet', 'pixel', 'reset', 'selectClip', 'selectFrame', 'setPart', 'state', 'underlayPixel']]);
+  await check('editor: test hooks are on under PETNUDGE_EDITOR_TEST', editor, `return [new URLSearchParams(location.search).get('test'), typeof window.__editorTest, Object.keys(window.__editorTest).sort()];`, ['1', 'object', ['drawHit', 'importBytes', 'importPalette', 'importSheet', 'motion', 'openSheet', 'pixel', 'reset', 'selectClip', 'selectFrame', 'setPart', 'state', 'underlayPixel']]);
   await editor.run(PLACE_HELPERS);
   await check('placement: two parts get drawn rows, front-most on top, with thumbnails', editor, `await twoParts(); return [st().drawn, st().selected, rows(), [row('body').dataset.empty, row('head').dataset.empty], thumb('head'), thumb('body'), ['head', 'body'].map((id) => row(id).querySelector('.part-label').textContent.trim()), text('[data-requirements]')];`,
     [['body', 'head'], 'head', ['head', 'body'], ['false', 'false'], [28, 28, true], [36, 60, true], ['머리', '몸'], '필수 몸 ✓ 발 없음 (선택) 머리 ✓']);
@@ -493,6 +493,29 @@ try {
   await check('motion: the 동작 tab lists the actions with frames, and no frames for a sheet-only character', editor, `__editorTest.reset(); await wait(30); await __editorTest.importSheet(await sheetBytes(), GRID, ROWS); $('[data-editor-tab=motion]').click(); await wait(200);
     return [$$('[data-pane]').map((e) => e.dataset.pane), $$('[data-clip]').map((b) => b.textContent.trim().replace(/\\s+/g, ' ')), __editorTest.motion(), $('[data-frame-canvas]').dataset.zoom > 0, $$('[data-timeline-frame]').length];`,
     [['clips', 'frames', 'preview'], ['대기 프레임 2장', '걷기 프레임 4장', '쓰다듬기 프레임 2장', '삐짐 프레임 없음', '콕 프레임 없음', '끌림 프레임 없음', '잠 프레임 2장', '축하 프레임 없음'], { clip: 'idle', frame: 0, playing: false, onion: [] }, true, 2]);
+  const PALETTE = `window.chips = () => $$('[data-chip]').map((b) => b.dataset.color ?? '');
+    window.hexBytes = (text) => [...new TextEncoder().encode(text)];
+    window.enter = (sel) => $(sel).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    return true;`;
+  await editor.run(PALETTE);
+  await check('palette: the panel shows the colours of the sheet, most used first, after a transparent chip', editor, `return [chips(), st().palette, st().hasPalette, st().colors, text('[data-palette-count]'), $('[data-palette-only]').checked];`,
+    [['', '#40c080', '#4080ff', '#ff8040', '#a060e0'], ['#40c080', '#4080ff', '#ff8040', '#a060e0'], false, { primary: 1, secondary: 0 }, '4/64', true]);
+  await check('palette: ＋ adds a chip and opens its hex; typing a colour sets it; undo takes both back', editor, `$('[data-palette-add]').click(); await wait(80); const added = [chips().length, st().palette.at(-1), !!$('[data-chip-hex]'), st().colors.primary, st().hasPalette];
+    setInput('[data-chip-hex]', 'ff00ff'); enter('[data-chip-hex]'); await wait(80); const typed = [st().palette.at(-1), chips().at(-1), !!$('[data-chip-hex]')];
+    undoButton().click(); await wait(50); undoButton().click(); await wait(80); return [added, typed, st().palette, st().hasPalette];`,
+    [[6, '#000000', true, 5, true], ['#ff00ff', '#ff00ff', false], ['#40c080', '#4080ff', '#ff8040', '#a060e0'], false]);
+  await check('palette: left click is the main colour, right click the second one, and a duplicate hex is refused', editor, `$('[data-chip="3"]').click(); $('[data-chip="2"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); await wait(50); const picked = st().colors;
+    $('[data-chip="2"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); await wait(80); setInput('[data-chip-hex]', '40c080'); enter('[data-chip-hex]'); await wait(50);
+    const refused = [!!$('[data-chip-hex]'), $('[data-chip-hex]')?.classList.contains('bad'), st().palette, text('[data-palette-notice]')]; $('[data-chip-hex]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await wait(30);
+    return [picked, refused, !!$('[data-chip-hex]')];`,
+    [{ primary: 3, secondary: 2 }, [true, true, ['#40c080', '#4080ff', '#ff8040', '#a060e0'], '이미 팔레트에 있는 색이에요'], false]);
+  await check('palette: a .hex file through the test door replaces the palette, as one undo step', editor, `const r = await __editorTest.importPalette('mine.hex', hexBytes('ff0000\\n#00ff00\\n0000ff\\n')); await wait(80); const got = [r, chips(), st().hasPalette, text('[data-palette-notice]')];
+    undoButton().click(); await wait(80); return [got, st().palette, st().hasPalette];`,
+    [['ok', ['', '#ff0000', '#00ff00', '#0000ff'], true, 'mine.hex에서 색 3개를 가져왔어요'], ['#40c080', '#4080ff', '#ff8040', '#a060e0'], false]);
+  await check('palette: a file that is neither .hex nor .gpl is refused and leaves the palette alone', editor, `const r = await __editorTest.importPalette('notes.txt', hexBytes('hello there')); return [r, st().hasPalette];`, ['notes.txt은 .hex나 .gpl 팔레트 파일이 아니에요', false]);
+  await check('palette: 그림에서 다시 모으기 puts the pictures colours back', editor, `await __editorTest.importPalette('mine.hex', hexBytes('ff0000\\n')); await wait(50); const had = [st().palette, $('[data-palette-gather]').disabled]; $('[data-palette-gather]').click(); await wait(80);
+    const back = [st().palette, st().hasPalette, $('[data-palette-gather]').disabled]; undoButton().click(); await wait(50); undoButton().click(); await wait(80); return [had, back, st().hasPalette];`,
+    [[['#ff0000'], false], [['#40c080', '#4080ff', '#ff8040', '#a060e0'], false, true], false]);
   await check('motion: pressing the head in the preview plays 쓰다듬기, as on the pet', editor, `await wait(500); const c = $('[data-preview-canvas]'); const r = c.getBoundingClientRect(); const scale = c.width / (96 + 12);
     window.__press = [r.left + (6 + 48) * scale, r.top + (6 + 70) * scale]; return [previewHas('#4080ff'), previewHas('#ff8040')];`, [true, false]);
   {

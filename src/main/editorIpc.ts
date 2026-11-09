@@ -12,7 +12,8 @@ import {
   type EditorResult,
   type ImportedCharacter,
   type ImportedImage,
-  type ImportedLayers
+  type ImportedLayers,
+  type ImportedPalette
 } from '../domain/character-editor/ipc';
 import type { CharacterChoice } from '../shared/characterImport';
 import type { Logger } from '../infra/logger';
@@ -35,9 +36,12 @@ export type EditorDeps = {
   importImage: () => Promise<ImportedImage | null>;
   importLayered: () => Promise<ImportedLayers | null>;
   importSheet: () => Promise<ImportedImage | null>;
+  importPalette: () => Promise<ImportedPalette | null>;
+  // Asks where to save `text` (a save dialog) and writes it; the file name, or null when cancelled.
+  exportPalette: (name: unknown, text: unknown) => Promise<string | null>;
   importCharacter: (id: unknown) => Promise<ImportedCharacter>;
   // The editor check's door (PETNUDGE_EDITOR_TEST=1 only): an import from bytes.
-  testImport?: (kind: unknown, name: unknown, bytes: unknown) => Promise<ImportedImage | ImportedLayers>;
+  testImport?: (kind: unknown, name: unknown, bytes: unknown) => Promise<ImportedImage | ImportedLayers | ImportedPalette>;
 };
 
 type Handler = (...args: unknown[]) => Promise<EditorResult<unknown>> | EditorResult<unknown>;
@@ -52,6 +56,8 @@ export const editorHandlers = (deps: EditorDeps): Record<EditorChannel, Handler>
   [EDITOR_CHANNEL.importImage]: async () => editorOk(await deps.importImage()),
   [EDITOR_CHANNEL.importLayered]: async () => editorOk(await deps.importLayered()),
   [EDITOR_CHANNEL.importSheet]: async () => editorOk(await deps.importSheet()),
+  [EDITOR_CHANNEL.importPalette]: async () => editorOk(await deps.importPalette()),
+  [EDITOR_CHANNEL.exportPalette]: async (name: unknown, text: unknown) => editorOk(await deps.exportPalette(name, text)),
   [EDITOR_CHANNEL.importCharacter]: async (id: unknown) => editorOk(await deps.importCharacter(id)),
   [EDITOR_CHANNEL.save]: () => notImplemented(t('editor.save')),
   [EDITOR_CHANNEL.apply]: () => notImplemented(t('editor.apply'))

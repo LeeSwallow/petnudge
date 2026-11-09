@@ -7,6 +7,7 @@ import {
   type ImportedCharacter,
   type ImportedImage,
   type ImportedLayers,
+  type ImportedPalette,
   type TestImportKind
 } from '../domain/character-editor/ipc';
 
@@ -22,6 +23,8 @@ const editorApi = {
   importImage: () => call<ImportedImage | null>(EDITOR_CHANNEL.importImage),
   importLayered: () => call<ImportedLayers | null>(EDITOR_CHANNEL.importLayered),
   importSheet: () => call<ImportedImage | null>(EDITOR_CHANNEL.importSheet),
+  importPalette: () => call<ImportedPalette | null>(EDITOR_CHANNEL.importPalette),
+  exportPalette: (name: string, text: string) => call<string | null>(EDITOR_CHANNEL.exportPalette, name, text),
   importCharacter: (id: string) => call<ImportedCharacter>(EDITOR_CHANNEL.importCharacter, id),
   // Not implemented yet (a later issue): answer { ok: false, code: 'not_implemented' }.
   save: () => call<never>(EDITOR_CHANNEL.save),
@@ -34,7 +37,7 @@ const editorApi = {
 // on the test page (?test=1, which main opens only under PETNUDGE_EDITOR_TEST=1),
 // and main answers it only then too.
 const testApi = {
-  testImport: (kind: TestImportKind, name: string, bytes: Uint8Array) => call<ImportedImage | ImportedLayers>(EDITOR_TEST_IMPORT_CHANNEL, kind, name, bytes)
+  testImport: (kind: TestImportKind, name: string, bytes: Uint8Array) => call<ImportedImage | ImportedLayers | ImportedPalette>(EDITOR_TEST_IMPORT_CHANNEL, kind, name, bytes)
 };
 
 export type EditorApi = typeof editorApi & Partial<typeof testApi>;

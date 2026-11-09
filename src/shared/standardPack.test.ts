@@ -113,6 +113,16 @@ describe('standard pack @3', () => {
     expect(imported.editor!.parts!.find((p) => p.id === 'hair.front')).toEqual({ id: 'hair.front', label: '앞머리', parent: 'root', role: 'hair', pivot: [40, 10] });
   });
 
+  it('keeps the editor palette, and refuses one that is not colours or has too many', () => {
+    const d = filled('chibi');
+    expect(roundTrip({ ...d, palette: ['#112233', '#ff000080'] }).editor!.palette).toEqual(['#112233', '#ff000080']);
+    expect(roundTrip(d).editor!.palette).toBeUndefined();
+    const { pack, layers } = buildPack({ ...d, palette: ['#112233'] });
+    const bad = (palette: string[]) => () => validateImportedPack(JSON.parse(JSON.stringify({ ...pack, editor: { ...pack.editor, palette } })), layers.length * d.canvas.w, d.canvas.h);
+    expect(bad(['red'])).toThrow();
+    expect(bad(Array.from({ length: 65 }, (_, i) => `#${(i + 1).toString(16).padStart(6, '0')}`))).toThrow();
+  });
+
   describe('frame clips (#26)', () => {
     const clipOn = (d: CharacterDraft, frames: number, loopFrom = 0): Clip => ({
       loopFrom,

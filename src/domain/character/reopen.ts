@@ -101,7 +101,8 @@ export const draftFromPack = (pack: CharacterPack, layers: readonly SourceLayer[
     body: { kind: pack.editor?.body?.kind ?? (parts.some((p) => p.role === 'foot') ? 'biped' : 'legless'), merged: pack.editor?.body?.merged ?? !parts.some((p) => p.role === 'head') },
     parts,
     ...(Object.keys(expressions).length ? { expressions } : {}),
-    ...(Object.keys(clips).length ? { clips } : {})
+    ...(Object.keys(clips).length ? { clips } : {}),
+    ...(pack.editor?.palette ? { palette: [...pack.editor.palette] } : {})
   };
   return { draft, dropped };
 };

@@ -4,12 +4,13 @@
   import { editor, setClip } from './draft.svelte';
   import FrameCanvas from './FrameCanvas.svelte';
   import { addHitName, chooseArea, chosenBox, clipKind, clipNow, deleteChosenBox, frameNow, framesOnly, hitAreas, hitOnAllFrames, motion, previewState, selectClip, setTool, SPEEDS, step, stop, togglePlay } from './motion.svelte';
+  import PalettePanel from './PalettePanel.svelte';
   import Preview from './Preview.svelte';
   import Timeline from './Timeline.svelte';
 
   // The 동작 tab (#26): the actions on the left (frames, the template, or no
   // frames for a character drawn as frames only), the frame canvas with its
-  // onion skin in the middle, the preview on the right, the frames below.
+  // onion skin in the middle, the palette (PalettePanel) under the actions, the preview on the right, the frames below.
   // Space plays and stops, , and . step a frame back and forth; they act
   // only while this tab is shown, and not in a text field. Playback stops
   // when the tab goes. H switches the canvas between viewing and the 터치 영역
@@ -49,19 +50,22 @@
 <svelte:window {onkeydown} />
 
 <main class="motion" data-motion>
-  <section class="pane clips" data-pane="clips" aria-labelledby="clips-title">
-    <h2 id="clips-title">동작</h2>
-    <ol class="clip-list" data-clip-list>
-      {#each CLIP_NAMES as name (name)}
-        <li>
-          <button type="button" data-clip={name} aria-pressed={motion.clip === name} onclick={() => selectClip(name)}>
-            {CLIP_LABELS[name]} <small data-clip-kind>{clipKind(name)}</small>
-          </button>
-        </li>
-      {/each}
-    </ol>
-    <button type="button" class="reset" data-clip-reset disabled={!clip} onclick={() => setClip(motion.clip, undefined)} title="이 동작의 프레임을 빼고 템플릿 움직임으로 돌아가요">템플릿으로 되돌리기</button>
-  </section>
+  <div class="side">
+    <section class="pane clips" data-pane="clips" aria-labelledby="clips-title">
+      <h2 id="clips-title">동작</h2>
+      <ol class="clip-list" data-clip-list>
+        {#each CLIP_NAMES as name (name)}
+          <li>
+            <button type="button" data-clip={name} aria-pressed={motion.clip === name} onclick={() => selectClip(name)}>
+              {CLIP_LABELS[name]} <small data-clip-kind>{clipKind(name)}</small>
+            </button>
+          </li>
+        {/each}
+      </ol>
+      <button type="button" class="reset" data-clip-reset disabled={!clip} onclick={() => setClip(motion.clip, undefined)} title="이 동작의 프레임을 빼고 템플릿 움직임으로 돌아가요">템플릿으로 되돌리기</button>
+    </section>
+    <PalettePanel />
+  </div>
 
   <section class="pane stage" data-pane="frames" aria-labelledby="frames-title">
     <h2 id="frames-title">{label} <small>{clip ? `프레임 ${frameNow() + 1}/${clip.frames.length}` : clipKind(motion.clip)}</small></h2>
@@ -147,6 +151,9 @@
     box-shadow: var(--shadow-md) var(--shadow-md) 0 var(--color-shadow);
   }
   .bottom { grid-column: 1 / -1; }
+  .side { display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; min-width: 0; }
+  .side .clips { flex: 1 1 120px; }
+  .side :global([data-palette]) { flex: none; max-height: 60%; }
   h2 {
     margin: 0;
     padding: var(--space-1) var(--space-2);

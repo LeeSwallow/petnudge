@@ -12,6 +12,12 @@ export const hexToPixel = (hex: string) => {
   return ((0xff << 24) | ((n & 0xff) << 16) | (n & 0xff00) | ((n >> 16) & 0xff)) >>> 0;
 };
 
+// The inverse: '#rrggbb', or '#rrggbbaa' when the pixel is not fully opaque.
+export const pixelToHex = (p: number) => {
+  const byte = (n: number) => (n & 0xff).toString(16).padStart(2, '0');
+  return `#${byte(p)}${byte(p >>> 8)}${byte(p >>> 16)}${p >>> 24 === 0xff ? '' : byte(p >>> 24)}`;
+};
+
 export const crop = (src: Pixels, x: number, y: number, w: number, h: number): Pixels => {
   const out = blank(w, h);
   for (let row = 0; row < h; row++) out.data.set(src.data.subarray((y + row) * src.w + x, (y + row) * src.w + x + w), row * w);
