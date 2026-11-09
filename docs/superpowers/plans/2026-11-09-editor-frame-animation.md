@@ -51,8 +51,8 @@
 | `src/domain/character/reopen.ts` | 포즈 레이어 → 클립 |
 | `src/domain/character/sheet.ts` (새) | 격자 자르기, 빈 칸, 캔버스에 놓기, 캔버스 제안 |
 | `src/domain/character/onion.ts` (새) | 어니언 스킨 겹침 목록 |
-| `src/domain/character/palette.ts` (새) | 색 모으기·더하기 |
-| `src/domain/character/paint.ts` (새) | 점·선 찍기, 스포이트 |
+| `src/domain/character/palette.ts` (새) | 색 모으기·편집, .hex/.gpl/PNG 읽기·쓰기 |
+| `src/domain/character/paint.ts` (새) | 선, 픽셀 퍼펙트, 대칭, 채우기, 사각형, 스포이트 |
 | `src/main/editorImport.ts`, `editorIpc.ts`, `src/preload/editor.ts`, `src/domain/character-editor/ipc.ts` | `editor:import-sheet` |
 | `src/ui/editor/draft.svelte.ts` | 클립·팔레트 변경 함수 |
 | `src/ui/editor/SheetDialog.svelte` (새) | 시트 자르기와 줄 배정 |
@@ -308,43 +308,82 @@
 - [ ] **Step 4:** `npm run typecheck && npm test && npm run check:editor`.
 - [ ] **Step 5:** `git commit -m "feat(editor): draw touch boxes per frame"`
 
-## O. 손보기
+## O. 팔레트와 손보기 도구
 
-### Task 11: 팔레트, 연필, 지우개, 스포이트
+도구와 팔레트는 Pixelorama(MIT)·Piskel(Apache-2.0)의 기본 구성에서 골랐다(spec 5·6번). 코드는 가져오지 않는다.
+
+### Task 11: 캐릭터 팔레트
 
 **Files:**
-- Create: `src/domain/character/palette.ts`, `paint.ts` (+ 테스트)
-- Modify: `src/domain/character/parts.ts` (`palette?: string[]`), `buildPack.ts`·`reopen.ts`(`editor.palette?: string[]`로 보관), `src/domain/character/pack.ts`(`EditorMeta.palette?`), `src/ui/editor/FrameCanvas.svelte`, `MotionTab.svelte`, `draft.svelte.ts`, `testHooks.ts`, `scripts/editor-check.mjs`
+- Create: `src/domain/character/palette.ts` (+ 테스트), `src/ui/editor/PalettePanel.svelte`
+- Modify: `src/domain/character/parts.ts` (`palette?: string[]`), `pack.ts` (`EditorMeta.palette?: string[]`), `buildPack.ts`·`reopen.ts`(보관과 복원), `src/ui/editor/draft.svelte.ts`, `imports.svelte.ts`, `src/main/editorIpc.ts`·`src/preload/editor.ts`(`importPalette`, `exportPalette` 파일 대화상자), `testHooks.ts`
 
 **Interfaces:**
-- Produces:
+- Produces (`palette.ts`, 색은 `'#rrggbb'`, 알파가 255보다 작으면 `'#rrggbbaa'`):
   ```ts
-  // palette.ts — colours as '#rrggbb' or '#rrggbbaa' (alpha < 255 kept); transparent left out.
-  export const colorsOf = (pictures: Pixels[], max = 64) => string[];   // most used first
-  export const addColor = (palette: string[], hex: string) => string[]; // no duplicates, max 64
-  export const paletteOf = (draft: CharacterDraft) => string[];        // draft.palette ?? colorsOf(every part picture + every clip frame)
-  // paint.ts — new Pixels, the input untouched.
-  export const plot = (px: Pixels, x: number, y: number, color: number) => Pixels;          // color 0 = erase
-  export const line = (px: Pixels, from: [number, number], to: [number, number], color: number) => Pixels; // Bresenham, both ends
-  export const pick = (px: Pixels, x: number, y: number) => number;
+  export const MAX_COLORS = 64;
+  export const colorsOf = (pictures: Pixels[], max = MAX_COLORS) => string[];   // most used first, transparent left out (layer.mjs paletteOf와 같은 순서)
+  export const paletteOf = (draft: CharacterDraft) => string[];                 // draft.palette ?? colorsOf(every part picture + every clip frame)
+  export const addColor = (palette: string[], hex: string, at?: number) => string[]; // no duplicates, MAX_COLORS
+  export const removeColor = (palette: string[], i: number) => string[];
+  export const moveColor = (palette: string[], from: number, to: number) => string[];
+  export const parsePalette = (name: string, text: string) => string[];          // .hex (one rrggbb per line, '#' optional) or .gpl ('R G B name' lines after the header); throws on neither
+  export const paletteFromImage = (px: Pixels) => string[];                       // each pixel one colour, left to right, top to bottom, unique
+  export const formatPalette = (palette: string[], kind: 'hex' | 'gpl', title: string) => string;
   ```
-- `draft.svelte.ts`: `paintFrame(name: ClipName, i: number, pixels: Pixels, strokeId: string)` — 같은 `strokeId`는 한 단계로 합친다(`record`의 `merge`). `setPalette(colors)`.
-- 화면: 도구 막대에 연필(B), 지우개(E), 스포이트(I), 터치 영역(H). 팔레트 칸을 눌러 고르고 "+"로 지금 색(스포이트로 고른 색 포함)을 더한다. 색은 팔레트에서만 고른다. 재생 중에는 그리지 않는다. 그리면 그 프레임의 자동 상자는 바꾸지 않는다.
+- `draft.svelte.ts`: `setPalette(colors)`(한 단계), `editor.palette`(= `paletteOf(draft)`), `editor.colors: { primary: number; secondary: number }`(화면 상태, 실행 취소 없음, 보조 기본 0 = 투명), `swapColors()`.
+- 화면: 칸 왼쪽 클릭 = 주 색, 오른쪽 클릭 = 보조 색, 두 번 클릭 = 색 고르기(hex 입력), +/−, 끌어 순서 바꾸기, "그림에서 다시 모으기", 불러오기(.hex, .gpl, .png), 내보내기(.hex, .gpl). "팔레트 밖 색 막기"(기본 켬).
+- 팔레트 PNG는 시트 통로(`sheetFromPng`)로 읽는다.
 
 - [ ] **Step 1: 실패하는 테스트**
-  - `colorsOf`: 빨강 3, 파랑 1, 투명 → `['#ff0000', '#0000ff']`.
-  - `addColor`: 같은 색은 안 늘어남.
-  - `line`: (0,0)→(3,1)이 4픽셀, 끝점 포함, 원본 그대로.
-  - `plot` 밖 좌표는 그대로 돌려줌.
+  - `colorsOf`: 빨강 3, 파랑 1, 투명 → `['#ff0000', '#0000ff']`; 알파 128 빨강은 `'#ff000080'`.
+  - `addColor`: 같은 색은 안 늘어남, 65번째는 안 들어감.
+  - `parsePalette`: `.hex` `"ff0000\n#00ff00\n"` → `['#ff0000', '#00ff00']`; `.gpl` 헤더 + `"255   0   0\tRed"` → `['#ff0000']`; 아무 형식도 아니면 던짐.
+  - `formatPalette` → `parsePalette` 왕복이 같다(두 형식).
   - `reopen` 왕복이 `palette`를 지킨다.
 - [ ] **Step 2:** FAIL → 구현 → `npx vitest run src/domain/character` PASS.
-- [ ] **Step 3: 에디터 검사**: 동작 탭에서 연필로 (10,10)→(14,10) 끌기 → 그 프레임 5픽셀이 팔레트 첫 색; 실행 취소 한 번에 다섯 점이 모두 사라짐; 스포이트로 집은 색이 고른 색이 됨.
-- [ ] **Step 4:** `npm run typecheck && npm test && npm run check:editor`, `npm start`로 확인.
-- [ ] **Step 5:** `git commit -m "feat(editor): touch up frames with a pencil, eraser and eyedropper"`
+- [ ] **Step 3:** `npm run typecheck && npm test`.
+- [ ] **Step 4:** `git commit -m "feat(editor): a character palette, from its pictures or a .hex/.gpl file"`
+
+### Task 12: 손보기 도구
+
+**Files:**
+- Create: `src/domain/character/paint.ts` (+ 테스트), `src/ui/editor/ToolBar.svelte`
+- Modify: `src/ui/editor/FrameCanvas.svelte`, `MotionTab.svelte`, `draft.svelte.ts`, `testHooks.ts`, `scripts/editor-check.mjs`
+
+**Interfaces:**
+- Produces (`paint.ts`, 모두 새 `Pixels`, 입력은 그대로; `color` 0 = 지우기):
+  ```ts
+  export type Point = [number, number];
+  export type Mirror = { x?: boolean };                         // 좌우 대칭: x' = w - 1 - x
+  export const linePoints = (from: Point, to: Point) => Point[]; // Bresenham, both ends
+  export const pixelPerfect = (points: Point[]) => Point[];      // front to back: drop a point when the last kept point and the next one are one diagonal step apart (the corner of an L)
+  export const stamp = (px: Pixels, points: Point[], color: number, mirror?: Mirror) => Pixels; // outside points skipped
+  export const fill = (px: Pixels, at: Point, color: number, mode: 'area' | 'all', mirror?: Mirror) => Pixels; // 'area' = 4-connected same colour
+  export const rect = (px: Pixels, a: Point, b: Point, color: number, filled: boolean, mirror?: Mirror) => Pixels;
+  export const pick = (px: Pixels, at: Point) => number;
+  ```
+- 도구와 키: 연필 P, 지우개 E, 채우기 B, 스포이트 O, 직선 L, 사각형 S, 터치 영역 H(Task 10). Shift+연필 = 직선, Alt+클릭 = 어느 도구에서든 스포이트, X = 두 색 바꾸기. 왼쪽 클릭은 주 색, 오른쪽 클릭은 보조 색. 옵션: 픽셀 퍼펙트(연필·지우개, 기본 켬), 좌우 대칭, 채우기 방식, 사각형 테두리/채움.
+- 연필의 한 번 끌기: 지나간 점을 모아 `pixelPerfect`(켰을 때) → 끌기 시작 때의 그림에 `stamp`로 다시 그린다(되돌아간 L 모서리가 남지 않게).
+- `draft.svelte.ts`: `paintFrame(name: ClipName, i: number, pixels: Pixels, strokeId: string)` — 같은 `strokeId`는 `record`의 `merge`로 한 단계.
+- "팔레트 밖 색 막기"가 켜져 있을 때 스포이트가 팔레트 밖 색을 집으면 "팔레트에 더할까요?"를 묻는다(대화 상자가 아니라 팔레트 위 한 줄 안내 + 더하기 버튼).
+- 재생 중에는 그리지 않는다. 그려도 그 프레임의 터치 상자는 바뀌지 않는다.
+
+- [ ] **Step 1: 실패하는 테스트**
+  - `linePoints [0,0]→[3,1]`: 4점, 끝점 포함.
+  - `pixelPerfect`: `[[0,0],[1,0],[1,1],[2,1]]` → L 모서리 `[1,0]`이 빠진 `[[0,0],[1,1],[2,1]]`. 곧은 선 `[[0,0],[1,0],[2,0]]`은 그대로.
+  - `stamp` 대칭: 8폭, `[1,2]` → `(1,2)`와 `(6,2)` 둘 다.
+  - `fill 'area'`: 테두리로 막힌 안쪽만; `'all'`: 떨어진 같은 색까지.
+  - `rect` 테두리 3×3이면 8픽셀, 채움이면 9픽셀.
+  - 입력 그림이 바뀌지 않는다.
+- [ ] **Step 2:** FAIL → 구현 → `npx vitest run src/domain/character` PASS.
+- [ ] **Step 3: 에디터 검사**: 동작 탭에서 연필로 (10,10)→(14,10) 끌기 → 5픽셀이 주 색; 실행 취소 한 번에 모두 사라짐; 오른쪽 끌기는 지움; B로 닫힌 칸 채우기; 대칭 켜고 한 점 → 반대쪽도; Alt+클릭으로 집은 색이 주 색.
+- [ ] **Step 4:** `npm run typecheck && npm test && npm run check:editor`, `npm start`(임시 `PETNUDGE_PROFILE`)로 확인.
+- [ ] **Step 5:** `git commit -m "feat(editor): pixel tools to touch up frames"`
 
 ---
 
 ## 남는 일 (이 계획 밖)
 
 - 저장과 펫 적용은 #59 F의 일이다. F가 들어오면 `editor-check`에 "시트 → 저장 → 적용 → 펫에서 프레임별 터치" 구간을 더한다. 그 전까지는 미리보기(앱과 같은 렌더러)로 확인한다.
-- 채우기와 대칭(#72의 나머지), 부위 키프레임(#73), 동작 블록(#74).
+- 붓 크기·무늬 채우기·명암·디더링·곡선·원 도구, 부위 키프레임(#73), 동작 블록(#74).
