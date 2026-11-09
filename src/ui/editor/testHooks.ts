@@ -1,10 +1,12 @@
+import type { ClipName } from '../../domain/character/clips';
 import { depthOf, partBox, pivotOf } from '../../domain/character/parts';
 import { bounds } from '../../domain/character/pixels';
 import { drawOrder, partIds } from '../../domain/character/placement';
+import { sliceSheet, type SheetGrid } from '../../domain/character/sheet';
 import { editorApi } from './api';
 import { cutout, loadUnderlay } from './cutout.svelte';
 import { editor, reset, setPart } from './draft.svelte';
-import { openLayered } from './imports.svelte';
+import { bringInSheet, imports, openLayered, sheetRows } from './imports.svelte';
 import { notice } from './pictures.svelte';
 import type { ImportedImage, ImportedLayers, TestImportKind } from '../../domain/character-editor/ipc';
 
@@ -14,13 +16,18 @@ import type { ImportedImage, ImportedLayers, TestImportKind } from '../../domain
 // dialog-free twin of 그림 불러오기 / 레이어 파일) and handed to the same UI as
 // a picked file. Installed only when main opened the page with ?test=1, which
 // it does only under PETNUDGE_EDITOR_TEST=1 (src/main/main.ts); a normal run
-// never has it.
+// never has it. #26 adds `importSheet`: a sheet's bytes read by main, cut on
+// `grid`, rows given actions (`rows`: row index → action), the empty cells
+// left out, brought in as the sheet dialog's 불러오기 does; `openSheet` opens
+// the sheet dialog on the bytes instead, as 시트 불러오기 does after the file picker.
 
 export type EditorTestHooks = {
   // `rgba`: canvas w×h×4 bytes, row by row; `variant` puts it in a variant of the part.
   setPart(id: string, rgba: ArrayLike<number>, variant?: string): void;
   reset(): void;
   importBytes(kind: TestImportKind, name: string, bytes: ArrayLike<number>): Promise<string>;
+  importSheet(bytes: ArrayLike<number>, grid: SheetGrid, rows: Record<number, ClipName>, facing?: 'left' | 'right'): Promise<string>;
+  openSheet(bytes: ArrayLike<number>): Promise<string>;
   // One pixel of a part (at rest), or of the underlay's uncut rest, as 0xAABBGGRR (0 when none).
   pixel(id: string, x: number, y: number): number;
   underlayPixel(x: number, y: number): number;
@@ -41,6 +48,7 @@ export type EditorTestHooks = {
     tool: string;
     picked: number;
     pickedBox: number[] | null;
+    clips: Record<string, { frames: number; ms: number[]; loopFrom: number; hit: Record<string, number[][]>[]; facing: string | null }>;
   };
 };
 
@@ -78,6 +86,23 @@ export const installTestHooks = (target: Window = window) => {
       }
       return 'ok';
     },
+    importSheet: async (bytes, grid, rows, facing = 'left') => {
+      const result = await editorApi.testImport!('sheet', 'sheet.png', Uint8Array.from(bytes));
+      if (!result.ok) return result.error.message;
+      const { name, pixels } = result.value as ImportedImage;
+      try {
+        bringInSheet(name, grid, sheetRows(sliceSheet(pixels, grid), rows, facing));
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+      return 'ok';
+    },
+    openSheet: async (bytes) => {
+      const result = await editorApi.testImport!('sheet', 'sheet.png', Uint8Array.from(bytes));
+      if (!result.ok) return result.error.message;
+      imports.sheet = result.value as ImportedImage;
+      return 'ok';
+    },
     pixel: (id, x, y) => editor.draft.parts.find((p) => p.id === id)?.pixels.data[y * editor.draft.canvas.w + x] ?? 0,
     underlayPixel: (x, y) => editor.underlay?.rest.data[y * editor.draft.canvas.w + x] ?? 0,
     state: () => {
@@ -103,7 +128,9 @@ export const installTestHooks = (target: Window = window) => {
         },
         tool: cutout.tool,
         picked: cutout.count,
-        pickedBox: cutout.box ?? null
+        pickedBox: cutout.box ?? null,
+        clips: Object.fromEntries(Object.entries(draft.clips ?? {}).flatMap(([name, clip]) =>
+          clip ? [[name, { frames: clip.frames.length, ms: clip.frames.map((f) => f.ms), loopFrom: clip.loopFrom, hit: clip.frames.map((f) => f.hit), facing: clip.facing ?? null }]] : []))
       };
     }
   };

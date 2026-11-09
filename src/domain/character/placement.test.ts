@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildPack } from './buildPack';
+import type { Box } from './pack';
 import { findPart, type CharacterDraft } from './parts';
 import { blank, bounds, hexToPixel, type Pixels } from './pixels';
 import {
@@ -191,6 +192,16 @@ describe('canvas size', () => {
     expect(lost).toEqual([{ id: 'leg.l', label: '왼다리', pixels: 48 }]);
     expect(bounds(px(draft, 'body'))).toEqual([14, 40, 44, 90]);
     expect(bounds(px(draft, 'leg.l'))).toBeUndefined();
+  });
+
+  it('moves frame clips and their touch boxes with the pictures, boxes kept inside', () => {
+    const frame = { pixels: rect(30, 40, 60, 90), ms: 120, hit: { head: [[30, 40, 60, 60]], belly: [[0, 100, 4, 112]] } as Record<string, Box[]> };
+    const d: CharacterDraft = { ...two(), clips: { idle: { frames: [frame], loopFrom: 0 } } };
+    const grown = resizeCanvas(d, 112, 128).draft.clips!.idle!.frames[0];
+    expect([grown.pixels.w, grown.pixels.h, bounds(grown.pixels)]).toEqual([112, 128, [38, 56, 68, 106]]);
+    expect(grown.hit).toEqual({ head: [[38, 56, 68, 76]], belly: [[8, 116, 12, 128]] });
+    const shrunk = resizeCanvas(d, 64, 112).draft.clips!.idle!.frames[0];
+    expect(shrunk.hit).toEqual({ head: [[14, 40, 44, 60]] });
   });
 
   it('moves pivots with the pictures, kept inside', () => {

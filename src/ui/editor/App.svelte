@@ -9,9 +9,10 @@
   import { importImage } from './cutout.svelte';
   import CutoutBar from './CutoutBar.svelte';
   import { editor, redo, replaceDraft, undo } from './draft.svelte';
-  import { importLayered, imports } from './imports.svelte';
+  import { importLayered, importSheet, imports } from './imports.svelte';
   import LayerPanel from './LayerPanel.svelte';
   import PartProps from './PartProps.svelte';
+  import SheetDialog from './SheetDialog.svelte';
   import { notice } from './pictures.svelte';
   import { fromTemplate, TEMPLATES, type TemplateId } from '../../domain/character/standard';
 
@@ -81,6 +82,7 @@
     <div class="actions" role="toolbar" aria-label="불러오기">
       <Button variant="ghost" data-import="image" onclick={importImage} title="PNG 한 장을 원본으로 불러와 부위를 오려 내요">그림 불러오기</Button>
       <Button variant="ghost" data-import="layered" onclick={importLayered} title=".pxo 또는 .aseprite의 레이어를 부위로 넣어요">레이어 파일</Button>
+      <Button variant="ghost" data-import="sheet" onclick={importSheet} title="PNG 시트를 칸으로 잘라 줄마다 동작의 프레임으로 넣어요">시트 불러오기</Button>
       <Button variant="ghost" data-import="character" onclick={() => (imports.characterPick = 'parts')} title="다른 캐릭터의 부위를 골라 가져와요">다른 캐릭터에서</Button>
     </div>
     <div class="actions" role="toolbar" aria-label="편집">
@@ -138,6 +140,7 @@
 </div>
 
 <CharacterDialog />
+<SheetDialog />
 
 <style>
   .editor-root { display: flex; flex-direction: column; height: 100%; }

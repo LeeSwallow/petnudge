@@ -1,3 +1,4 @@
+import type { Clip } from './clips';
 import type { Box, Move } from './pack';
 import {
   ancestorsOf, clampCanvas, findPart, isPartId, isVariantName, MAX_DEPTH, partBox, picturesOf, restVariant, ROOT, subtreeOf, unionBox,
@@ -213,7 +214,8 @@ export const toCanvas = (px: Pixels, from: Canvas, to: Canvas): Pixels =>
 export type Lost = { id: string; label: string; pixels: number };
 
 // A new canvas size, clamped to the limits (multiples of 8). The pictures keep
-// standing on the same ground: centred left-right, the bottom edge kept.
+// standing on the same ground: centred left-right, the bottom edge kept
+// (frame clips and their touch boxes too).
 // `lost`: the parts that lose drawn pixels outside the new canvas, and how
 // many, so the editor can ask first.
 export const resizeCanvas = (draft: CharacterDraft, w: number, h: number): { draft: CharacterDraft; lost: Lost[] } => {
@@ -234,7 +236,22 @@ export const resizeCanvas = (draft: CharacterDraft, w: number, h: number): { dra
     if (gone) lost.push({ id: p.id, label: p.label, pixels: gone });
     return next;
   });
-  return { draft: { ...draft, canvas, parts }, lost };
+  return { draft: { ...draft, canvas, parts, ...(draft.clips ? { clips: clipsOn(draft.clips, canvas, dx, dy) } : {}) }, lost };
+};
+
+// Frame clips moved like the parts; touch boxes are cut to the canvas, and a box left empty goes.
+const clipsOn = (clips: NonNullable<CharacterDraft['clips']>, canvas: Canvas, dx: number, dy: number): NonNullable<CharacterDraft['clips']> => {
+  const box = ([x0, y0, x1, y1]: Box): Box | null => {
+    const out: Box = [Math.max(0, x0 + dx), Math.max(0, y0 + dy), Math.min(canvas.w, x1 + dx), Math.min(canvas.h, y1 + dy)];
+    return out[0] < out[2] && out[1] < out[3] ? out : null;
+  };
+  const hit = (areas: Record<string, Box[]>) =>
+    Object.fromEntries(Object.entries(areas).flatMap(([area, boxes]) => {
+      const kept = boxes.map(box).filter((b): b is Box => b !== null);
+      return kept.length ? [[area, kept]] : [];
+    }));
+  const clip = (c: Clip): Clip => ({ ...c, frames: c.frames.map((f) => ({ ...f, pixels: reframe(f.pixels, canvas, dx, dy), hit: hit(f.hit) })) });
+  return Object.fromEntries(Object.entries(clips).map(([name, c]) => [name, c && clip(c)]));
 };
 
 // Whether the body is one piece with the head (then a head part is not needed).

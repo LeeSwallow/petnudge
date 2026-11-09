@@ -1,6 +1,7 @@
 import type { Box } from './pack';
 import type { Problem } from './parts';
 import { bounds, type Pixels } from './pixels';
+import { placeOnCanvas } from './sheet';
 
 // Frame clips (#26): an action drawn as whole pictures, one per frame, instead
 // of the template moving the parts. Each frame carries its own touch boxes,
@@ -19,7 +20,7 @@ export type Clip = { frames: ClipFrame[]; loopFrom: number; facing?: 'left' | 'r
 export const DEFAULT_MS = 120;
 export const MS_LIMITS = [20, 5000] as const;
 
-const LABELS: Record<ClipName, string> = { idle: '대기', walk: '걷기', patted: '쓰다듬기', pouty: '삐짐', poked: '콕', dragged: '끌림', sleep: '잠', celebrate: '축하' };
+export const CLIP_LABELS: Record<ClipName, string> = { idle: '대기', walk: '걷기', patted: '쓰다듬기', pouty: '삐짐', poked: '콕', dragged: '끌림', sleep: '잠', celebrate: '축하' };
 
 const isClipName = (name: string): name is ClipName => (CLIP_NAMES as readonly string[]).includes(name);
 
@@ -45,7 +46,7 @@ const boxInside = (b: Box, w: number, h: number) =>
 // What keeps the clip from being built, each with a message for the user. Empty when it can be.
 export const clipProblems = (name: string, clip: Clip, canvas: { w: number; h: number }): Problem[] => {
   const { w, h } = canvas;
-  const label = isClipName(name) ? LABELS[name] : name;
+  const label = isClipName(name) ? CLIP_LABELS[name] : name;
   const problem = (message: string): Problem => ({ code: 'clip', message });
   if (!isClipName(name)) return [problem(`알 수 없는 동작이에요: ${name}`)];
   const { frames } = clip;
@@ -57,3 +58,57 @@ export const clipProblems = (name: string, clip: Clip, canvas: { w: number; h: n
   if (frames.some((f) => Object.values(f.hit).some((boxes) => !boxes.every((b) => boxInside(b, w, h))))) out.push(problem(`${label} 터치 상자가 프레임 밖에 있어요`));
   return out;
 };
+
+// Editing a clip: each answers a new clip and leaves the one given alone.
+
+const clampMs = (ms: number) => Math.min(MS_LIMITS[1], Math.max(MS_LIMITS[0], Math.round(ms)));
+const onFrame = (i: number, count: number) => Math.max(0, Math.min(count - 1, i));
+const copyHit = (hit: Record<string, Box[]>): Record<string, Box[]> =>
+  Object.fromEntries(Object.entries(hit).map(([area, boxes]) => [area, boxes.map((b) => [...b] as Box)]));
+
+// Cut sheet cells as frames: each stood on the ground in the middle of the
+// canvas, with touch boxes from its outline; the whole clip loops.
+export const clipFromCells = (cells: Pixels[], canvas: { w: number; h: number }, ground: number, ms = DEFAULT_MS): Clip => ({
+  frames: cells.map((cell) => {
+    const pixels = placeOnCanvas(cell, canvas, ground);
+    return { pixels, ms: clampMs(ms), hit: autoHit(pixels) };
+  }),
+  loopFrom: 0
+});
+
+// The frame at `from` taken out and put back at `to` (the loop start stays where it was).
+export const moveFrame = (clip: Clip, from: number, to: number): Clip => {
+  const n = clip.frames.length;
+  if (from < 0 || from >= n) return clip;
+  const at = onFrame(to, n);
+  if (at === from) return clip;
+  const frames = [...clip.frames];
+  const [frame] = frames.splice(from, 1);
+  frames.splice(at, 0, frame);
+  return { ...clip, frames };
+};
+
+// A copy of frame i (its own touch boxes) right after it.
+export const duplicateFrame = (clip: Clip, i: number): Clip => {
+  const frame = clip.frames[i];
+  if (!frame) return clip;
+  const copy: ClipFrame = { pixels: { ...frame.pixels, data: frame.pixels.data.slice() }, ms: frame.ms, hit: copyHit(frame.hit) };
+  return { ...clip, frames: [...clip.frames.slice(0, i + 1), copy, ...clip.frames.slice(i + 1)] };
+};
+
+// Frame i out. The loop starts on the same frame as before, or on the last one.
+export const removeFrame = (clip: Clip, i: number): Clip => {
+  if (!clip.frames[i]) return clip;
+  const frames = clip.frames.filter((_, j) => j !== i);
+  const loopFrom = i < clip.loopFrom ? clip.loopFrom - 1 : clip.loopFrom;
+  return { ...clip, frames, loopFrom: frames.length ? onFrame(loopFrom, frames.length) : 0 };
+};
+
+// One frame's time, or every frame's ('all'), in whole ms within MS_LIMITS.
+export const setFrameMs = (clip: Clip, i: number | 'all', ms: number): Clip => {
+  const time = clampMs(ms);
+  return { ...clip, frames: clip.frames.map((f, j) => (i === 'all' || i === j ? { ...f, ms: time } : f)) };
+};
+
+// The first frame of the looping part, kept on a frame.
+export const setLoopFrom = (clip: Clip, i: number): Clip => ({ ...clip, loopFrom: clip.frames.length ? onFrame(Math.round(i), clip.frames.length) : 0 });

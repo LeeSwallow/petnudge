@@ -1,9 +1,11 @@
+import { clipFromCells, type Clip, type ClipName } from '../../domain/character/clips';
 import { cutToPart, type CutTarget, type Mask } from '../../domain/character/cutout';
 import { createHistory, canRedo as historyCanRedo, canUndo as historyCanUndo, record, redo as historyRedo, undo as historyUndo, type RecordOptions } from '../../domain/character/history';
 import { importLayers, type NamedPicture, type Placed } from '../../domain/character/layered';
 import { findPart, type BodyKind, type CharacterDraft, type Role } from '../../domain/character/parts';
 import type { Pixels } from '../../domain/character/pixels';
 import * as placement from '../../domain/character/placement';
+import { groundOf } from '../../domain/character/sheet';
 
 // The editor's draft store (#58, #71): the character being edited (a list of
 // free parts), the selected part and the undo history. One store per editor
@@ -17,6 +19,7 @@ import * as placement from '../../domain/character/placement';
 //   editor.canUndo / editor.canRedo
 //   editor.hidden / editor.locked   ReadonlySet<string> — the layer panel's eye and lock
 //   editor.hovered    string | null  — the part the pointer is over (row or canvas)
+//   editor.clip(name) Clip | undefined — an action's frame clip (#26)
 //
 // Draft changes (each undoable; a change that changes nothing adds no step):
 //   setPart(id, pixels, variant?)  a canvas-sized picture into a part (or one of
@@ -32,9 +35,13 @@ import * as placement from '../../domain/character/placement';
 //                             part does not move.
 //   moveFrom(start, id, dx, dy, dragId)  a drag: `start` moved by the total offset, one step per drag
 //   reorder(id, toIndex) / placeBeside(id, target, 'front' | 'back') / forward(id) / backward(id)
-//   resizeCanvas(w, h)        clamped; parts (and the underlay) keep standing on the same ground
+//   resizeCanvas(w, h)        clamped; parts, frame clips and the underlay keep standing on the same ground
 //   importLayered(layers)     a layered file's layers into parts, one step (layered.ts)
 //   copyParts(from, ids)      another character's parts, one step
+//   setClip(name, clip | undefined)  an action's frame clip, or none (back to the template)
+//   editClip(name, change, how?)  change an existing clip (clips.ts: moveFrame, setFrameMs…)
+//   importSheetRows(rows, canvas?)  sheet rows as clips, one row one action, standing on the
+//                             parts' ground; the canvas grows first when given. All one step.
 //   replaceDraft(draft)       a whole new draft (새로 만들기), one step, so it can be undone;
 //                             the underlay goes and the view state starts over
 //   undo() / redo()
@@ -86,6 +93,9 @@ export const editor = {
   },
   get hovered() {
     return hovered;
+  },
+  clip(name: ClipName): Clip | undefined {
+    return history.present.draft.clips?.[name];
   }
 };
 
@@ -182,6 +192,44 @@ export const resizeCanvas = (w: number, h: number) => {
   const underlay = history.present.underlay;
   const fit = (px: Pixels) => placement.toCanvas(px, before, next.canvas);
   history = record(history, { draft: next, underlay: underlay && { ...underlay, original: fit(underlay.original), rest: fit(underlay.rest) } });
+};
+
+// The draft with `name`'s clip set or taken out; no clips left drops the field.
+const withClip = (d: CharacterDraft, name: ClipName, clip: Clip | undefined): CharacterDraft => {
+  if (d.clips?.[name] === clip) return d;
+  const { [name]: _, ...rest } = d.clips ?? {};
+  const clips = clip ? { ...rest, [name]: clip } : rest;
+  const { clips: __, ...without } = d;
+  return Object.keys(clips).length ? { ...without, clips } : without;
+};
+
+export const setClip = (name: ClipName, clip: Clip | undefined) => commit(withClip(draft(), name, clip));
+export const editClip = (name: ClipName, change: (clip: Clip) => Clip, how?: RecordOptions) => {
+  const clip = draft().clips?.[name];
+  if (clip) commit(withClip(draft(), name, change(clip)), how);
+};
+
+export type SheetRow = { name: ClipName; cells: Pixels[]; facing?: 'left' | 'right' };
+
+// Rows cut from a sheet, each into its action's clip (replacing one there).
+// The canvas grows to `canvas` first (parts, underlay and clips move with it),
+// then every cell stands on the ground of the draft as it is. One undo step.
+export const importSheetRows = (rows: readonly SheetRow[], canvas?: { w: number; h: number }) => {
+  const before = history.present;
+  let next = before.draft;
+  let underlay = before.underlay;
+  if (canvas && (canvas.w !== next.canvas.w || canvas.h !== next.canvas.h)) {
+    next = placement.resizeCanvas(next, canvas.w, canvas.h).draft;
+    const fit = (px: Pixels) => placement.toCanvas(px, before.draft.canvas, next.canvas);
+    underlay = underlay && { ...underlay, original: fit(underlay.original), rest: fit(underlay.rest) };
+  }
+  const ground = groundOf(next);
+  for (const row of rows) {
+    if (!row.cells.length) continue;
+    const clip = clipFromCells(row.cells, next.canvas, ground);
+    next = withClip(next, row.name, row.name === 'walk' && row.facing ? { ...clip, facing: row.facing } : clip);
+  }
+  if (next !== before.draft) history = record(history, { draft: next, underlay });
 };
 
 export const importLayered = (layers: readonly NamedPicture[]): Placed[] => {

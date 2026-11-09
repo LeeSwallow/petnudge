@@ -276,7 +276,7 @@ try {
   await check('editor: the canvas shows a checkerboard', editor, `const ctx = $('[data-canvas]').getContext('2d'); const px = (x, y) => [...ctx.getImageData(x, y, 1, 1).data].join(','); return [px(0, 0) === px(8, 0), px(0, 0) !== px(4, 0), px(0, 0) !== px(0, 4), px(95, 111) !== '0,0,0,0'];`, [true, true, true, true]);
   await check('editor: the preview is an empty frame for now', editor, `return [shown($('[data-preview-frame]')), $$('[data-preview-frame] canvas').length, text('[data-preview-frame]')];`, [true, 0, '부위를 넣으면 여기서 움직여요']);
   await check('editor: 열기 / 저장 wait for a later issue, 새로 만들기 and 불러오기 are on', editor, `return [$$('.topbar [data-action]').map((b) => b.textContent.trim() + (b.disabled ? ':off' : '')), $$('.topbar [data-import]').map((b) => b.textContent.trim() + (b.disabled ? ':off' : ''))];`,
-    [['새로 만들기', '열기:off', '저장:off'], ['그림 불러오기', '레이어 파일', '다른 캐릭터에서']]);
+    [['새로 만들기', '열기:off', '저장:off'], ['그림 불러오기', '레이어 파일', '시트 불러오기', '다른 캐릭터에서']]);
   await check('editor: the 캐릭터 tab is a placeholder, and back', editor, `$('[data-editor-tab=character]').click(); await wait(150); const placeholder = [shown($('[data-pane=character]')), $$('[data-pane=slots]').length]; $('[data-editor-tab=parts]').click(); await wait(150); return [$$('[data-editor-tab]').map((e) => e.textContent.trim()), placeholder, $$('[data-pane]').length];`,
     [['부위', '캐릭터'], [true, 0], 3]);
   await check('editor: lists characters over editor:list-characters', editor, `const r = await editorApi.listCharacters(); return [r.ok, r.value.find((c) => c.id === 'lila'), Object.keys(r.value[0]).sort(), text('[data-character-count]') === '캐릭터 ' + r.value.length + '개'];`,
@@ -284,7 +284,7 @@ try {
   await check('editor: save and apply answer not_implemented', editor, `const rs = await Promise.all([editorApi.save(), editorApi.apply()]); return rs.map((r) => r.ok === false && r.error.code);`, Array(2).fill('not_implemented'));
 
   // Placement and undo (#58), with two synthetic parts put in over the test hooks.
-  await check('editor: test hooks are on under PETNUDGE_EDITOR_TEST', editor, `return [new URLSearchParams(location.search).get('test'), typeof window.__editorTest, Object.keys(window.__editorTest).sort()];`, ['1', 'object', ['importBytes', 'pixel', 'reset', 'setPart', 'state', 'underlayPixel']]);
+  await check('editor: test hooks are on under PETNUDGE_EDITOR_TEST', editor, `return [new URLSearchParams(location.search).get('test'), typeof window.__editorTest, Object.keys(window.__editorTest).sort()];`, ['1', 'object', ['importBytes', 'importSheet', 'openSheet', 'pixel', 'reset', 'setPart', 'state', 'underlayPixel']]);
   await editor.run(PLACE_HELPERS);
   await check('placement: two parts get drawn rows, front-most on top, with thumbnails', editor, `await twoParts(); return [st().drawn, st().selected, rows(), [row('body').dataset.empty, row('head').dataset.empty], thumb('head'), thumb('body'), ['head', 'body'].map((id) => row(id).querySelector('.part-label').textContent.trim()), text('[data-requirements]')];`,
     [['body', 'head'], 'head', ['head', 'body'], ['false', 'false'], [28, 28, true], [36, 60, true], ['머리', '몸'], '필수 몸 ✓ 발 없음 (선택) 머리 ✓']);
@@ -414,6 +414,52 @@ try {
     const placed = [r, st().drawn, box('ribbon1'), box('head'), st().parts.sketch?.label, text('[data-notice]')]; undoButton().click(); await wait(80); return [placed, st().drawn, 'ribbon1' in st().parts, st().canUndo];`,
     [['ok', ['body', 'head', 'ribbon1', 'sketch'], [50, 14, 58, 20], [34, 20, 62, 48], 'Sketch', 'parts.pxo에서 레이어 4개를 넣었어요 (새 부위 2개)'], [], false, false]);
   await check('layered: a file other than .pxo/.aseprite is refused with a message', editor, `return await __editorTest.importBytes('layered', 'art.psd', [1, 2, 3]);`, '레이어 파일은 .pxo나 .aseprite만 읽을 수 있어요: art.psd');
+
+  // Sprite sheets (#26): an original sheet made here, 72×72 cells in 5 columns,
+  // 4 rows: idle 2 cells, walk 4 (an empty cell in the middle), patted 2, sleep 2.
+  // Each figure is 32×48 at (20, 20) in its cell; on the 96×112 canvas without
+  // parts it stands at the bottom: 32..64 × 64..112.
+  const SHEET = `window.sheetBytes = (cell = 72, figure = [20, 20, 32, 48]) => {
+    const used = [[0, 1], [0, 1, 3, 4], [0, 1], [0, 1]]; const colors = ['#4080ff', '#40c080', '#ff8040', '#a060e0'];
+    const [fx, fy, fw, fh] = figure;
+    return pngBytes(cell * 5, cell * 4, used.flatMap((cols, row) => cols.map((col) => [colors[row], col * cell + fx, row * cell + fy, fw, fh])));
+  };
+  window.ROWS = { 0: 'idle', 1: 'walk', 2: 'patted', 3: 'sleep' };
+  window.GRID = { cellW: 72, cellH: 72, x0: 0, y0: 0, gapX: 0, gapY: 0 };
+  window.setInput = (sel, v) => { const el = $(sel); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+  window.setAction = (row, name) => { const el = $('[data-sheet-row="' + row + '"] [data-row-action]'); el.value = name; el.dispatchEvent(new Event('change', { bubbles: true })); };
+  window.sheetCell = (col, row) => { const c = $('[data-sheet-view]'); const r = c.getBoundingClientRect(); const z = Number(c.dataset.zoom); c.dispatchEvent(new MouseEvent('click', { clientX: r.left + (col * 72 + 36) * z, clientY: r.top + (row * 72 + 36) * z, bubbles: true })); };
+  window.rowCells = () => $$('[data-sheet-row] .row-name small').map((e) => e.textContent.trim());
+  return true;`;
+  await editor.run(SHEET);
+  const HIT = { head: [[32, 64, 64, 83]], chest: [[32, 83, 64, 97]], belly: [[32, 97, 64, 112]] };
+  await check('sheet: one row per action, the empty cell left out, 120ms frames with touch boxes from the outline', editor, `__editorTest.reset(); await wait(30); const r = await __editorTest.importSheet(await sheetBytes(), GRID, ROWS, 'right'); await wait(80); const c = st().clips;
+    return [r, Object.keys(c).sort(), ['idle', 'walk', 'patted', 'sleep'].map((n) => c[n].frames), c.walk.ms, c.idle.loopFrom, c.idle.hit[0], c.walk.hit.length, c.walk.facing, c.idle.facing, st().canvas, text('[data-notice]')];`,
+    ['ok', ['idle', 'patted', 'sleep', 'walk'], [2, 4, 2, 2], [120, 120, 120, 120], 0, HIT, 4, 'right', null, { w: 96, h: 112 }, 'sheet.png에서 동작 4개(프레임 10장)를 넣었어요']);
+  await check('sheet: one undo takes all four clips away, redo brings them back', editor, `undoButton().click(); await wait(80); const undone = [Object.keys(st().clips), st().canUndo]; $('[data-history=redo]').click(); await wait(80); return [undone, Object.keys(st().clips).length];`,
+    [[[], false], 4]);
+  await check('sheet: cells bigger than the canvas grow it first, past the limits it is refused', editor, `__editorTest.reset(); await wait(30); const grid = { ...GRID, cellW: 120, cellH: 120 };
+    const grown = await __editorTest.importSheet(await sheetBytes(120, [20, 20, 80, 90]), grid, { 0: 'idle' }); const g = [grown, st().canvas, st().clips.idle.frames, text('[data-notice]').endsWith('캔버스 120×120')];
+    __editorTest.reset(); await wait(30); const refused = await __editorTest.importSheet(await sheetBytes(170, [0, 0, 10, 10]), { ...GRID, cellW: 170, cellH: 170 }, { 0: 'idle' });
+    return [g, refused, st().clips, st().canvas];`,
+    [['ok', { w: 120, h: 120 }, 2, true], '칸이 170×170예요. 캔버스는 160×192까지라 담을 수 없어요', {}, { w: 96, h: 112 }]);
+  await check('sheet dialog: opens on the sheet, cut on the grid typed in; empty cells are left out', editor, `__editorTest.reset(); await wait(30); await __editorTest.openSheet(await sheetBytes()); await wait(100);
+    const open = [$('[data-sheet-dialog]').open, text('#sheet-dialog-title')]; setInput('[data-grid=cellW]', 72); setInput('[data-grid=cellH]', 72); await wait(80);
+    const v = $('[data-sheet-view]'); return [open, $$('[data-sheet-row]').length, rowCells(), v.width / Number(v.dataset.zoom), $('[data-dialog-ok]').disabled];`,
+    [[true, '시트 불러오기 sheet.png · 360×288'], 4, ['2칸', '4칸', '2칸', '2칸'], 360, true]);
+  await check('sheet dialog: a click puts an empty cell in and a drawn one out; walk asks which way it looks', editor, `sheetCell(2, 1); await wait(50); const added = rowCells()[1]; sheetCell(2, 1); sheetCell(0, 0); await wait(50); const taken = rowCells(); sheetCell(0, 0); await wait(30);
+    setAction(0, 'idle'); setAction(1, 'walk'); await wait(50); const walk = [$$('[data-facing]').map((b) => b.textContent.trim()), $('[data-facing=left]').getAttribute('aria-checked'), $$('[data-replaces]').length, $('[data-dialog-ok]').disabled];
+    return [added, taken, walk];`,
+    ['5칸', ['1칸', '4칸', '2칸', '2칸'], [['왼쪽을 봄', '오른쪽을 봄'], 'true', 0, false]]);
+  await check('sheet dialog: cells too big say why and block 불러오기; a bigger canvas is said first', editor, `setInput('[data-grid=cellW]', 170); await wait(50); const refused = [text('[data-sheet-error]'), $('[data-dialog-ok]').disabled];
+    setInput('[data-grid=cellW]', 120); await wait(50); const grow = [text('[data-sheet-grow]'), $('[data-dialog-ok]').disabled]; setInput('[data-grid=cellW]', 72); await wait(50); return [refused, grow, $$('[data-sheet-grow]').length];`,
+    [['칸이 170×72예요. 캔버스는 160×192까지라 담을 수 없어요', true], ['캔버스를 120×112로 키울게요', false], 0]);
+  await check('sheet dialog: 불러오기 brings the chosen rows in, one step; an action with a clip says 바꿔요 next time', editor, `$('[data-facing=right]').click(); await wait(30); $('[data-sheet-dialog] [data-dialog-ok]').click(); await wait(100);
+    const done = [$('[data-sheet-dialog]').open, Object.keys(st().clips).sort(), st().clips.walk.facing, st().clips.walk.frames, st().canUndo];
+    await __editorTest.openSheet(await sheetBytes()); await wait(100); setInput('[data-grid=cellW]', 72); setInput('[data-grid=cellH]', 72); await wait(50); setAction(0, 'idle'); setAction(2, 'patted'); await wait(50);
+    const marks = $$('[data-sheet-row]').map((r) => r.querySelector('[data-replaces]') ? 1 : 0); $('[data-sheet-dialog] [data-dialog-cancel]').click(); await wait(80);
+    return [done, marks, $('[data-sheet-dialog]').open, Object.keys(st().clips).sort()];`,
+    [[false, ['idle', 'walk'], 'right', 4, true], [1, 0, 0, 0], false, ['idle', 'walk']]);
 
   await check('character: 다른 캐릭터에서 가져오기 lists lila\'s parts (converted) and what is dropped', editor, `__editorTest.reset(); await wait(30); $('[data-import=character]').click(); await wait(100); const s = $('[data-character-select]'); s.value = 'lila'; s.dispatchEvent(new Event('change', { bubbles: true })); await wait(50);
     for (let i = 0; i < 50 && ($('[data-loading]') || !$('[data-parts]')); i++) await wait(100);

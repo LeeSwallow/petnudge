@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoHit, clipProblems, DEFAULT_MS, type Clip, type ClipFrame } from './clips';
+import { autoHit, clipFromCells, clipProblems, DEFAULT_MS, duplicateFrame, moveFrame, removeFrame, setFrameMs, setLoopFrom, type Clip, type ClipFrame } from './clips';
 import { blank, hexToPixel, type Pixels } from './pixels';
 
 const rectOn = (w: number, h: number, [x0, y0, x1, y1]: [number, number, number, number]): Pixels => {
@@ -62,5 +62,67 @@ describe('clipProblems', () => {
 
   it('refuses an unknown action', () => {
     expect(clipProblems('dance', clip(), canvas).map((p) => p.code)).toEqual(['clip']);
+  });
+});
+
+describe('clip editing', () => {
+  const canvas = { w: 48, h: 48 };
+  // Frame i is told apart by its time: 100 + i.
+  const clip = (n: number, loopFrom = 0): Clip => ({
+    frames: Array.from({ length: n }, (_, i) => ({ pixels: rectOn(48, 48, [i, 0, i + 1, 1]), ms: 100 + i, hit: { head: [[i, 0, i + 1, 1]] } })),
+    loopFrom
+  });
+  const order = (c: Clip) => c.frames.map((f) => f.ms - 100);
+
+  it('clipFromCells stands each cell on the ground with its own touch boxes, looping from the start', () => {
+    const cell = rectOn(4, 4, [0, 0, 4, 3]);
+    const made = clipFromCells([cell, cell], canvas, 40);
+    expect(made.loopFrom).toBe(0);
+    expect(made.frames.map((f) => [f.pixels.w, f.pixels.h, f.ms])).toEqual([[48, 48, DEFAULT_MS], [48, 48, DEFAULT_MS]]);
+    expect(made.frames[0].hit).toEqual(autoHit(made.frames[0].pixels));
+    expect(made.frames[0].hit.head?.[0]).toEqual([22, 37, 26, 38]);
+    expect(clipFromCells([cell], canvas, 40, 200).frames[0].ms).toBe(200);
+  });
+
+  it('moveFrame takes a frame out and puts it at the new place', () => {
+    expect(order(moveFrame(clip(4), 0, 2))).toEqual([1, 2, 0, 3]);
+    expect(order(moveFrame(clip(4), 3, 0))).toEqual([3, 0, 1, 2]);
+    const c = clip(3);
+    expect(moveFrame(c, 1, 1)).toBe(c);
+  });
+
+  it('duplicateFrame puts a copy right after, touch boxes too (not shared)', () => {
+    const c = clip(3);
+    const twice = duplicateFrame(c, 1);
+    expect(order(twice)).toEqual([0, 1, 1, 2]);
+    expect(twice.frames[2].hit).toEqual(c.frames[1].hit);
+    expect(twice.frames[2].hit).not.toBe(c.frames[1].hit);
+    expect(twice.frames[2].hit.head).not.toBe(c.frames[1].hit.head);
+  });
+
+  it('removeFrame keeps the loop start on the same frame and within range', () => {
+    expect(removeFrame(clip(4, 2), 0)).toMatchObject({ loopFrom: 1 });
+    expect(order(removeFrame(clip(4, 2), 0))).toEqual([1, 2, 3]);
+    expect(removeFrame(clip(4, 3), 3).loopFrom).toBe(2);
+    expect(removeFrame(clip(4, 1), 2).loopFrom).toBe(1);
+    expect(removeFrame(clip(1), 0)).toEqual({ frames: [], loopFrom: 0 });
+  });
+
+  it('setFrameMs sets one frame or all, clamped to the limits in whole ms', () => {
+    expect(setFrameMs(clip(3), 'all', 10).frames.map((f) => f.ms)).toEqual([20, 20, 20]);
+    expect(setFrameMs(clip(3), 1, 9000).frames.map((f) => f.ms)).toEqual([100, 5000, 102]);
+    expect(setFrameMs(clip(2), 0, 150.6).frames[0].ms).toBe(151);
+  });
+
+  it('setLoopFrom stays on a frame', () => {
+    expect(setLoopFrom(clip(3), 2).loopFrom).toBe(2);
+    expect(setLoopFrom(clip(3), 7).loopFrom).toBe(2);
+    expect(setLoopFrom(clip(3), -1).loopFrom).toBe(0);
+  });
+
+  it('keeps the walk facing', () => {
+    const walk = { ...clip(2), facing: 'left' as const };
+    expect(duplicateFrame(walk, 0).facing).toBe('left');
+    expect(removeFrame(walk, 0).facing).toBe('left');
   });
 });
