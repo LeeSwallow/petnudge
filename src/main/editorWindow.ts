@@ -16,16 +16,31 @@ export type EditorWindow = {
 export const EDITOR_SIZE = { width: 960, height: 640, minWidth: 720, minHeight: 480 } as const;
 
 // `testHooks`: open the page with ?test=1, which turns on the editor check's
-// hooks (src/ui/editor/testHooks.ts).
-export const createEditorWindow = ({ page, preload, testHooks = false }: { page: string; preload: string; testHooks?: boolean }): EditorWindow => {
+// hooks (src/ui/editor/testHooks.ts). `background`: never take focus (the
+// app checks run this way, so they do not pull the app forward); it shows
+// inactive and skips focus().
+export const createEditorWindow = ({
+  page,
+  preload,
+  testHooks = false,
+  background = false
+}: {
+  page: string;
+  preload: string;
+  testHooks?: boolean;
+  background?: boolean;
+}): EditorWindow => {
   let win: BrowserWindow | null = null;
   const current = () => (win && !win.isDestroyed() ? win : null);
   const open = () => {
     const existing = current();
     if (existing) {
       if (existing.isMinimized()) existing.restore();
-      existing.show();
-      existing.focus();
+      if (background) existing.showInactive();
+      else {
+        existing.show();
+        existing.focus();
+      }
       return existing;
     }
     const created = new BrowserWindow({
@@ -36,7 +51,7 @@ export const createEditorWindow = ({ page, preload, testHooks = false }: { page:
       webPreferences: { preload, contextIsolation: true, sandbox: true }
     });
     win = created;
-    created.once('ready-to-show', () => created.show());
+    created.once('ready-to-show', () => (background ? created.showInactive() : created.show()));
     created.on('closed', () => {
       if (win === created) win = null;
     });

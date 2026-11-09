@@ -1,6 +1,8 @@
 // Shared by the UI check scenarios (scripts/ui-check/<name>.mjs): starting the
 // built app safely, talking to it over Chrome DevTools Protocol, the helpers
-// defined in the page, and running and reporting checks. Importing this file
+// defined in the page, and running and reporting checks. The app is started in
+// the background (PETNUDGE_BACKGROUND=1: no focus taken); CHECK_FOREGROUND=1
+// starts it as usual. Importing this file
 // starts nothing; launch() does.
 import { spawn } from 'node:child_process';
 import { buildSync } from 'esbuild';
@@ -98,8 +100,9 @@ export const launch = async ({ port }) => {
   const home = path.join(profile, 'home');
   mkdirSync(path.join(home, '.local', 'bin'), { recursive: true });
   writeFileSync(path.join(home, '.local', 'bin', 'claude'), STAND_IN_CLAUDE, { mode: 0o755 });
+  const background = process.env.CHECK_FOREGROUND === '1' ? {} : { PETNUDGE_BACKGROUND: '1' };
   const electron = createRequire(import.meta.url)('electron');
-  const app = spawn(electron, ['.', `--remote-debugging-port=${port}`], { env: { ...process.env, PETNUDGE_PROFILE: profile, HOME: home }, stdio: 'ignore' });
+  const app = spawn(electron, ['.', `--remote-debugging-port=${port}`], { env: { ...process.env, PETNUDGE_PROFILE: profile, HOME: home, ...background }, stdio: 'ignore' });
   const cleanup = () => {
     app.kill();
     rmSync(profile, { recursive: true, force: true });

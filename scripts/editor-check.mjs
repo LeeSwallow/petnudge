@@ -8,6 +8,8 @@
 // so the editor has its dev-only test hooks (window.__editorTest, #58) to put
 // parts in without the import UI, and main answers editor:test-import (#57):
 // a picture or a layered file as bytes, where a real run opens a file dialog.
+// The app runs in the background (PETNUDGE_BACKGROUND=1: no focus taken, so
+// the check does not pull it forward); CHECK_FOREGROUND=1 runs it as usual.
 // EDITOR_CHECK_CUTOUT_SHOT=<file.png> saves a screenshot mid cut-out (the
 // 원본 underlay, a selection and a filled part). EDITOR_CHECK_TEMPLATE_SHOTS=<dir>
 // saves the editor with the critter and the tall templates, synthetic art in
@@ -24,8 +26,10 @@ const profile = mkdtempSync(path.join(tmpdir(), 'petnudge-editor-check-'));
 const home = path.join(profile, 'home');
 mkdirSync(home, { recursive: true });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// The app runs in the background (no focus taken) unless CHECK_FOREGROUND=1.
+const background = process.env.CHECK_FOREGROUND === '1' ? {} : { PETNUDGE_BACKGROUND: '1' };
 const electron = createRequire(import.meta.url)('electron');
-const app = spawn(electron, ['.', `--remote-debugging-port=${port}`], { env: { ...process.env, PETNUDGE_PROFILE: profile, HOME: home, PETNUDGE_EDITOR_TEST: '1' }, stdio: 'ignore' });
+const app = spawn(electron, ['.', `--remote-debugging-port=${port}`], { env: { ...process.env, PETNUDGE_PROFILE: profile, HOME: home, ...background, PETNUDGE_EDITOR_TEST: '1' }, stdio: 'ignore' });
 const cleanup = () => {
   app.kill();
   rmSync(profile, { recursive: true, force: true });

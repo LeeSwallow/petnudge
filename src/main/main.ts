@@ -45,6 +45,12 @@ protocol.registerSchemesAsPrivileged([
 // points a run at another folder (demo screenshots, trying things out).
 app.setName('Study Companion Pet');
 app.setPath('userData', process.env.PETNUDGE_PROFILE ? path.resolve(process.env.PETNUDGE_PROFILE) : path.join(app.getPath('appData'), 'Study Companion Pet'));
+// PETNUDGE_BACKGROUND=1 (set by the app checks): the app never takes focus,
+// so a check run does not pull it in front of what the user is doing. The one
+// place that reads it; windows show inactive and focus is not taken.
+const background = process.env.PETNUDGE_BACKGROUND === '1';
+// An accessory app has no Dock icon and is never activated by its windows.
+if (background && process.platform === 'darwin') app.setActivationPolicy('accessory');
 // The app log (userData/logs/petnudge.log); see src/infra/logger.ts.
 const logger = createLogger(path.join(app.getPath('userData'), 'logs'));
 // Electron's own handler (a dialog, then carry on) goes away once we listen,
@@ -183,6 +189,10 @@ const resetPosition = () => {
 // forward with keyboard focus so the quick chat input can take typing.
 const summon = () => {
   if (!win) return;
+  if (background) {
+    win.showInactive();
+    return;
+  }
   if (process.platform === 'darwin') app.focus({ steal: true });
   win.show();
   win.focus();
@@ -527,7 +537,8 @@ ipcMain.handle('characters:rebuild', (_event, id: unknown) => characters.rebuild
 const editor = createEditorWindow({
   page: path.join(__dirname, 'editor', 'index.html'),
   preload: path.join(__dirname, 'editor-preload.js'),
-  testHooks: process.env.PETNUDGE_EDITOR_TEST === '1'
+  testHooks: process.env.PETNUDGE_EDITOR_TEST === '1',
+  background
 });
 // A file picked in a dialog over the editor window, or null when cancelled.
 const pickForEditor = async (title: string, filters: Electron.FileFilter[]) => {
