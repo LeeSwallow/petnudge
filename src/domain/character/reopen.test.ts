@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildPack } from './buildPack';
+import { autoHit, type ClipFrame } from './clips';
+import type { CharacterDraft } from './parts';
 import { blank, hexToPixel, type Pixels } from './pixels';
 import { addPart, emptyDraft, setPivot, setPixels } from './placement';
 import { draftFromPack } from './reopen';
@@ -49,5 +51,34 @@ describe('opening a standard pack again', () => {
     ]);
     expect(draft.parts.map((p) => p.id)).toEqual(['body', 'leg.l', 'eye.l']);
     expect(dropped.map((d) => d.name)).toEqual(['iris.L.open']);
+  });
+
+  describe('frame clips', () => {
+    const frameAt = (x: number, ms: number, hit = true): ClipFrame => {
+      const pixels = rect(x, 20, x + 30, 60);
+      return { pixels, ms, hit: hit ? autoHit(pixels) : {} };
+    };
+    const clips = (): CharacterDraft['clips'] => ({
+      patted: { frames: [frameAt(10, 100), frameAt(20, 200, false), frameAt(30, 300)], loopFrom: 1 },
+      walk: { frames: [frameAt(12, 130), frameAt(14, 140)], loopFrom: 0, facing: 'right' }
+    });
+
+    it('round trip keeps clips', () => {
+      const before = buildPack({ ...critter(), clips: clips() });
+      const { draft, dropped } = draftFromPack(before.pack, before.layers.map(({ name, pixels }) => ({ name, pixels })));
+      expect(dropped).toEqual([]);
+      expect(draft.clips).toEqual(clips());
+      expect(buildPack(draft)).toEqual(before);
+    });
+
+    it('round trip sheet-only', () => {
+      const idle = { frames: [frameAt(10, 100), frameAt(20, 200)], loopFrom: 0 };
+      const before = buildPack({ ...critter(), parts: [], clips: { ...clips(), idle } });
+      const { draft, dropped } = draftFromPack(before.pack, before.layers);
+      expect(dropped).toEqual([]);
+      expect(draft.parts).toEqual([]);
+      expect(draft.clips).toEqual({ ...clips(), idle });
+      expect(buildPack(draft)).toEqual(before);
+    });
   });
 });
