@@ -13,6 +13,13 @@ describe('autoHit', () => {
     expect(autoHit(rectOn(8, 10, [1, 0, 7, 10]))).toEqual({ head: [[1, 0, 7, 4]], chest: [[1, 4, 7, 7]], belly: [[1, 7, 7, 10]] });
   });
 
+  it('rounds the head and chest down, the belly takes the rest', () => {
+    // 7 rows: head floor(2.8) = 2, chest floor(2.1) = 2, belly 3
+    expect(autoHit(rectOn(8, 10, [1, 0, 7, 7]))).toEqual({ head: [[1, 0, 7, 2]], chest: [[1, 2, 7, 4]], belly: [[1, 4, 7, 7]] });
+    // 30 rows: whole numbers, not 30 * 0.3 = 8.999…
+    expect(autoHit(rectOn(8, 40, [0, 5, 8, 35]))).toEqual({ head: [[0, 5, 8, 17]], chest: [[0, 17, 8, 26]], belly: [[0, 26, 8, 35]] });
+  });
+
   it('gives nothing for an empty picture', () => {
     expect(autoHit(blank(8, 10))).toEqual({});
   });

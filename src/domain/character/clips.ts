@@ -23,15 +23,16 @@ const LABELS: Record<ClipName, string> = { idle: '대기', walk: '걷기', patte
 
 const isClipName = (name: string): name is ClipName => (CLIP_NAMES as readonly string[]).includes(name);
 
-// Touch boxes from the picture's outline, top to bottom: head 40%, chest 30%,
-// belly 30%. The head always gets a row (patting needs it); empty boxes are left out.
+// Touch boxes from the picture's outline, top to bottom: head 40%, chest 30%
+// (rounded down, in whole numbers so 30 rows give 9, not 8.999…), belly the
+// rest. The head always gets a row (patting needs it); empty boxes are left out.
 export const autoHit = (px: Pixels): Record<string, Box[]> => {
   const box = bounds(px);
   if (!box) return {};
   const [x0, y0, x1, y1] = box;
   const height = y1 - y0;
-  const neck = Math.min(y1, Math.max(y0 + 1, y0 + Math.round(height * 0.4)));
-  const waist = Math.min(y1, Math.max(neck, y0 + Math.round(height * 0.7)));
+  const neck = Math.min(y1, y0 + Math.max(1, Math.floor((height * 4) / 10)));
+  const waist = Math.min(y1, neck + Math.floor((height * 3) / 10));
   const out: Record<string, Box[]> = { head: [[x0, y0, x1, neck]] };
   if (waist > neck) out.chest = [[x0, neck, x1, waist]];
   if (y1 > waist) out.belly = [[x0, waist, x1, y1]];
