@@ -21,6 +21,7 @@ const editorApi = {
   // Open a file dialog; the value is null when the user cancels.
   importImage: () => call<ImportedImage | null>(EDITOR_CHANNEL.importImage),
   importLayered: () => call<ImportedLayers | null>(EDITOR_CHANNEL.importLayered),
+  importSheet: () => call<ImportedImage | null>(EDITOR_CHANNEL.importSheet),
   importCharacter: (id: string) => call<ImportedCharacter>(EDITOR_CHANNEL.importCharacter, id),
   // Not implemented yet (a later issue): answer { ok: false, code: 'not_implemented' }.
   save: () => call<never>(EDITOR_CHANNEL.save),

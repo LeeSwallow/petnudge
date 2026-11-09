@@ -592,6 +592,7 @@ export const ja: Catalog = {
   'error.chat.noMessage': '送るメッセージがありません',
   'error.editor.forbidden': 'エディターのウィンドウでしか使えません',
   'error.editor.tooBig': '絵が {w}×{h} です。{maxW}×{maxH} 以下に縮めてください（グリッド整理）',
+  'error.editor.sheetTooBig': 'シートが{w}×{h}です。一辺{max}px以下にしてください',
   'error.editor.imageFile': '絵のファイルが大きすぎます',
   'error.editor.layerKind': 'レイヤーファイルは .pxo か .aseprite だけ読み込めます：{name}',
   'error.editor.needAseprite': '.aseprite ファイルを読むには Aseprite のインストールが必要です。Aseprite から PNG か .pxo に書き出すか、環境変数 ASEPRITE に実行ファイルのパスを指定してください',

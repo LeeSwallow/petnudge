@@ -11,6 +11,7 @@ const deps = (closeEditor = vi.fn()) => ({
   closeEditor,
   importImage: async () => null,
   importLayered: async () => ({ name: 'a.pxo', layers: [] }),
+  importSheet: async () => null,
   importCharacter: async (id: unknown) => ({ draft: { ...fromTemplate('critter'), id: String(id) }, dropped: [] })
 });
 
@@ -36,6 +37,7 @@ describe('editor IPC', () => {
     const handlers = editorHandlers(deps());
     expect(await handlers[EDITOR_CHANNEL.importImage]()).toEqual({ ok: true, value: null });
     expect(await handlers[EDITOR_CHANNEL.importLayered]()).toEqual({ ok: true, value: { name: 'a.pxo', layers: [] } });
+    expect(await handlers[EDITOR_CHANNEL.importSheet]()).toEqual({ ok: true, value: null });
     const character = await handlers[EDITOR_CHANNEL.importCharacter]('lila');
     expect(character.ok && (character.value as { draft: { id: string } }).draft.id).toBe('lila');
   });

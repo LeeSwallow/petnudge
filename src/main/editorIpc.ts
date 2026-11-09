@@ -34,6 +34,7 @@ export type EditorDeps = {
   // Each opens a file dialog; null when the user cancels it.
   importImage: () => Promise<ImportedImage | null>;
   importLayered: () => Promise<ImportedLayers | null>;
+  importSheet: () => Promise<ImportedImage | null>;
   importCharacter: (id: unknown) => Promise<ImportedCharacter>;
   // The editor check's door (PETNUDGE_EDITOR_TEST=1 only): an import from bytes.
   testImport?: (kind: unknown, name: unknown, bytes: unknown) => Promise<ImportedImage | ImportedLayers>;
@@ -50,6 +51,7 @@ export const editorHandlers = (deps: EditorDeps): Record<EditorChannel, Handler>
   },
   [EDITOR_CHANNEL.importImage]: async () => editorOk(await deps.importImage()),
   [EDITOR_CHANNEL.importLayered]: async () => editorOk(await deps.importLayered()),
+  [EDITOR_CHANNEL.importSheet]: async () => editorOk(await deps.importSheet()),
   [EDITOR_CHANNEL.importCharacter]: async (id: unknown) => editorOk(await deps.importCharacter(id)),
   [EDITOR_CHANNEL.save]: () => notImplemented(t('editor.save')),
   [EDITOR_CHANNEL.apply]: () => notImplemented(t('editor.apply'))

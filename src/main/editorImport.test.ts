@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { encodePng } from '../../scripts/character/png.mjs';
 import { writePxo } from '../../scripts/character/pxo.mjs';
 import { bounds } from '../domain/character/pixels';
-import { characterDraft, imageFromPng, layersFromBytes, layersFromFile } from './editorImport';
+import { characterDraft, imageFromPng, layersFromBytes, layersFromFile, sheetFromPng } from './editorImport';
 
 const root = path.resolve(__dirname, '../../assets/characters');
 const square = (w: number, h: number, [x0, y0, x1, y1]: number[], rgb = [255, 0, 0]) => {
@@ -32,6 +32,24 @@ describe('importing one picture', () => {
 
   it('refuses something that is not a PNG', () => {
     expect(() => imageFromPng('x.png', new Uint8Array([1, 2, 3]))).toThrow('PNG가 아니에요');
+  });
+});
+
+describe('importing a sprite sheet', () => {
+  it('takes a sheet bigger than the canvas, which imageFromPng refuses', () => {
+    const png = encodePng(400, 200, square(400, 200, [0, 0, 400, 200]));
+    expect(() => imageFromPng('sheet.png', png)).toThrow('160×192');
+    const { name, pixels } = sheetFromPng('sheet.png', png);
+    expect([name, pixels.w, pixels.h]).toEqual(['sheet.png', 400, 200]);
+  });
+
+  it('refuses a side over 4096 with the size guidance', () => {
+    expect(sheetFromPng('wide.png', encodePng(4096, 1, new Uint8Array(4096 * 4))).pixels.w).toBe(4096);
+    expect(() => sheetFromPng('big.png', encodePng(5000, 10, new Uint8Array(5000 * 10 * 4)))).toThrow('시트가 5000×10예요. 한 변 4096px 이하로 줄여 주세요');
+  });
+
+  it('refuses something that is not a PNG', () => {
+    expect(() => sheetFromPng('x.png', new Uint8Array([1, 2, 3]))).toThrow('PNG가 아니에요');
   });
 });
 

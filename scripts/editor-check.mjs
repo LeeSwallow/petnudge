@@ -260,7 +260,7 @@ try {
   windows.push(editor);
 
   await check('editor: own page, editorApi only (no petApi)', editor, `return [document.title, typeof window.editorApi, typeof window.petApi, Object.keys(window.editorApi).sort()];`,
-    ['캐릭터 에디터', 'object', 'undefined', ['apply', 'close', 'importCharacter', 'importImage', 'importLayered', 'listCharacters', 'log', 'save', 'testImport']]);
+    ['캐릭터 에디터', 'object', 'undefined', ['apply', 'close', 'importCharacter', 'importImage', 'importLayered', 'importSheet', 'listCharacters', 'log', 'save', 'testImport']]);
   await check('editor: an ordinary window about 960×640', editor, `return [outerWidth >= 900 && outerWidth <= 1000, outerHeight >= 600 && outerHeight <= 700];`, [true, true]);
   await check('editor: the three panes render, in order', editor, `return [$$('[data-pane]').map((e) => e.dataset.pane), $$('[data-pane]').map(shown), $$('[data-pane] h2').map((e) => e.firstChild.textContent.trim())];`,
     [['slots', 'canvas', 'preview'], [true, true, true], ['레이어', '캔버스', '미리보기']]);

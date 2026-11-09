@@ -592,6 +592,7 @@ export const ko = {
   'error.chat.noMessage': '보낼 메시지가 없어요',
   'error.editor.forbidden': '에디터 창에서만 쓸 수 있어요',
   'error.editor.tooBig': '그림이 {w}×{h}예요. {maxW}×{maxH} 이하로 줄여 주세요 (격자 정리)',
+  'error.editor.sheetTooBig': '시트가 {w}×{h}예요. 한 변 {max}px 이하로 줄여 주세요',
   'error.editor.imageFile': '그림 파일이 너무 커요',
   'error.editor.layerKind': '레이어 파일은 .pxo나 .aseprite만 읽을 수 있어요: {name}',
   'error.editor.needAseprite': '.aseprite 파일은 Aseprite가 설치되어 있어야 읽을 수 있어요. Aseprite에서 PNG나 .pxo로 내보내거나, ASEPRITE 환경 변수에 실행 파일 경로를 지정해 주세요',

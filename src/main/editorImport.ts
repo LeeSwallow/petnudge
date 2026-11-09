@@ -41,6 +41,17 @@ export const imageFromPng = (name: string, bytes: Uint8Array): ImportedImage => 
   return { name, pixels: rgbaPixels(width, height, rgba) };
 };
 
+// A sprite sheet: one PNG that may be far bigger than the canvas, since the
+// editor cuts it into frames.
+export const MAX_SHEET = 4096;
+
+export const sheetFromPng = (name: string, bytes: Uint8Array): ImportedImage => {
+  if (bytes.length > MAX_IMAGE_BYTES) throw new Error(t('error.editor.imageFile'));
+  const { width, height, rgba } = decodePng(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length));
+  if (width > MAX_SHEET || height > MAX_SHEET) throw new Error(t('error.editor.sheetTooBig', { w: width, h: height, max: MAX_SHEET }));
+  return { name, pixels: rgbaPixels(width, height, rgba) };
+};
+
 const layeredKind = (file: string) => {
   const ext = path.extname(file).toLowerCase();
   if (ext === '.pxo') return 'pxo' as const;

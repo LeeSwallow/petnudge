@@ -29,7 +29,7 @@ import { createTray } from './tray';
 import { CHAT_SHORTCUT, RESET_SHORTCUT, type TrayAction } from './trayMenu';
 import { createEditorWindow } from './editorWindow';
 import { installEditorIpc } from './editorIpc';
-import { characterDraft, imageFromPng, layersFromBytes, layersFromFile, MAX_IMAGE_BYTES } from './editorImport';
+import { characterDraft, imageFromPng, layersFromBytes, layersFromFile, MAX_IMAGE_BYTES, sheetFromPng } from './editorImport';
 import { OPEN_EDITOR_CHANNEL } from '../domain/character-editor/ipc';
 const NOW_PLAYING_POLL_MS = 2000;
 
@@ -550,12 +550,19 @@ installEditorIpc({
     const file = await pickForEditor(t('dialog.importLayers'), [{ name: t('dialog.layerFiles'), extensions: ['pxo', 'aseprite', 'ase'] }]);
     return file ? { name: path.basename(file), layers: await layersFromFile(file) } : null;
   },
+  importSheet: async () => {
+    const file = await pickForEditor(t('dialog.importImage'), [{ name: t('dialog.pngImages'), extensions: ['png'] }]);
+    if (!file) return null;
+    if ((await stat(file)).size > MAX_IMAGE_BYTES) throw new Error(t('error.editor.imageFile'));
+    return sheetFromPng(path.basename(file), await readFile(file));
+  },
   importCharacter: async (id) => characterDraft(await characters.sourceOf(id)),
   // The editor check's door: the same imports from bytes, never in a normal run.
   testImport: editorTest
     ? async (kind, name, bytes) => {
         if (typeof name !== 'string' || !(bytes instanceof Uint8Array)) throw new Error('test import: name and bytes expected');
         if (kind === 'image') return imageFromPng(name, bytes);
+        if (kind === 'sheet') return sheetFromPng(name, bytes);
         if (kind === 'layered') return { name, layers: await layersFromBytes(name, bytes) };
         throw new Error(`test import: unknown kind ${String(kind)}`);
       }

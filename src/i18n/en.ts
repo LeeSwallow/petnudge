@@ -591,6 +591,7 @@ export const en: Catalog = {
   'error.chat.noMessage': 'There’s no message to send',
   'error.editor.forbidden': 'Only the editor window can do this',
   'error.editor.tooBig': 'The picture is {w}×{h}. Shrink it to {maxW}×{maxH} or less (grid cleanup)',
+  'error.editor.sheetTooBig': 'The sheet is {w}×{h}. Keep each side at {max}px or less',
   'error.editor.imageFile': 'The picture file is too big',
   'error.editor.layerKind': 'Only .pxo or .aseprite layer files can be read: {name}',
   'error.editor.needAseprite': 'Reading .aseprite files needs Aseprite installed. Export to PNG or .pxo from Aseprite, or set the ASEPRITE environment variable to its executable.',

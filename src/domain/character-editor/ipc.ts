@@ -12,6 +12,8 @@ export const EDITOR_CHANNEL = {
   // Picture import (#57): a file dialog in main, answered as RGBA pixels (null when cancelled).
   importImage: 'editor:import-image',
   importLayered: 'editor:import-layered',
+  // A sprite sheet PNG, bigger than the canvas (up to 4096 a side); the editor cuts it into frames.
+  importSheet: 'editor:import-sheet',
   // Another character's parts as a standard draft (@2 packs converted).
   importCharacter: 'editor:import-character',
   // Filled by a later issue (#26 F); they answer not_implemented for now.
@@ -23,7 +25,7 @@ export type EditorChannel = (typeof EDITOR_CHANNEL)[keyof typeof EDITOR_CHANNEL]
 // The editor check's door (#57): the same imports from bytes instead of a
 // file dialog. Main installs it only under PETNUDGE_EDITOR_TEST=1.
 export const EDITOR_TEST_IMPORT_CHANNEL = 'editor:test-import';
-export type TestImportKind = 'image' | 'layered';
+export type TestImportKind = 'image' | 'layered' | 'sheet';
 
 // The pet window's way to open the editor (petApi.openEditor).
 export const OPEN_EDITOR_CHANNEL = 'editor:open';
