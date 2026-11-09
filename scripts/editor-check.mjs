@@ -14,7 +14,7 @@
 // 원본 underlay, a selection and a filled part). EDITOR_CHECK_TEMPLATE_SHOTS=<dir>
 // saves the editor with the critter and the tall templates, synthetic art in
 // their parts (#71). EDITOR_CHECK_MOTION_SHOT=<file.png> saves the 동작 tab
-// with a sheet's frames in, the onion skin on (#26).
+// with a sheet's frames in, the onion skin on and the 터치 영역 tool drawing a frame's boxes (#26).
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -293,7 +293,7 @@ try {
   await check('editor: save and apply answer not_implemented', editor, `const rs = await Promise.all([editorApi.save(), editorApi.apply()]); return rs.map((r) => r.ok === false && r.error.code);`, Array(2).fill('not_implemented'));
 
   // Placement and undo (#58), with two synthetic parts put in over the test hooks.
-  await check('editor: test hooks are on under PETNUDGE_EDITOR_TEST', editor, `return [new URLSearchParams(location.search).get('test'), typeof window.__editorTest, Object.keys(window.__editorTest).sort()];`, ['1', 'object', ['importBytes', 'importSheet', 'motion', 'openSheet', 'pixel', 'reset', 'selectClip', 'selectFrame', 'setPart', 'state', 'underlayPixel']]);
+  await check('editor: test hooks are on under PETNUDGE_EDITOR_TEST', editor, `return [new URLSearchParams(location.search).get('test'), typeof window.__editorTest, Object.keys(window.__editorTest).sort()];`, ['1', 'object', ['drawHit', 'importBytes', 'importSheet', 'motion', 'openSheet', 'pixel', 'reset', 'selectClip', 'selectFrame', 'setPart', 'state', 'underlayPixel']]);
   await editor.run(PLACE_HELPERS);
   await check('placement: two parts get drawn rows, front-most on top, with thumbnails', editor, `await twoParts(); return [st().drawn, st().selected, rows(), [row('body').dataset.empty, row('head').dataset.empty], thumb('head'), thumb('body'), ['head', 'body'].map((id) => row(id).querySelector('.part-label').textContent.trim()), text('[data-requirements]')];`,
     [['body', 'head'], 'head', ['head', 'body'], ['false', 'false'], [28, 28, true], [36, 60, true], ['머리', '몸'], '필수 몸 ✓ 발 없음 (선택) 머리 ✓']);
@@ -430,12 +430,13 @@ try {
 
   // Sprite sheets (#26): an original sheet made here, 72×72 cells in 5 columns,
   // 4 rows: idle 2 cells, walk 4 (an empty cell in the middle), patted 2, sleep 2.
-  // Each figure is 32×48 at (20, 20) in its cell; on the 96×112 canvas without
-  // parts it stands at the bottom: 32..64 × 64..112.
+  // Each figure is 32×48 at (20, 20) in its cell, 4px further right in each
+  // column (so the frames differ and the onion skin shows); on the 96×112
+  // canvas without parts the first stands at the bottom: 32..64 × 64..112.
   const SHEET = `window.sheetBytes = (cell = 72, figure = [20, 20, 32, 48]) => {
     const used = [[0, 1], [0, 1, 3, 4], [0, 1], [0, 1]]; const colors = ['#4080ff', '#40c080', '#ff8040', '#a060e0'];
     const [fx, fy, fw, fh] = figure;
-    return pngBytes(cell * 5, cell * 4, used.flatMap((cols, row) => cols.map((col) => [colors[row], col * cell + fx, row * cell + fy, fw, fh])));
+    return pngBytes(cell * 5, cell * 4, used.flatMap((cols, row) => cols.map((col) => [colors[row], col * cell + fx + col * 4, row * cell + fy, fw, fh])));
   };
   window.ROWS = { 0: 'idle', 1: 'walk', 2: 'patted', 3: 'sleep' };
   window.GRID = { cellW: 72, cellH: 72, x0: 0, y0: 0, gapX: 0, gapY: 0 };
@@ -510,13 +511,75 @@ try {
     $('[data-onion-count="2"]').click(); $('[data-onion-next]').click(); await wait(30); const two = __editorTest.motion().onion; $('[data-onion-on]').click(); await wait(30); const off = __editorTest.motion().onion;
     $('[data-onion-on]').click(); $('[data-onion-count="1"]').click(); $('[data-onion-next]').click(); await wait(30); return [st().clips.patted.frames, one, two, off];`,
     [4, [1], [1, 0, 3], []]);
+
+  // Touch boxes per frame (#26 N), drawn over the frame canvas with the 터치 영역 tool (H).
+  await editor.run(`
+    window.hitPx = (x, y) => { const c = $('[data-hit-canvas]'); const z = Number($('[data-frame-canvas]').dataset.zoom); return c.getContext('2d').getImageData(Math.floor((x + 0.5) * z), Math.floor((y + 0.5) * z), 1, 1).data[3]; };
+    window.hitEdge = (x, y) => { const c = $('[data-hit-canvas]'); const z = Number($('[data-frame-canvas]').dataset.zoom); return c.getContext('2d').getImageData(x * z, y * z, 1, 1).data[3]; };
+    window.artPx = (x, y) => [...$('[data-frame-canvas]').getContext('2d').getImageData(x, y, 1, 1).data].join(',');
+    // A drag over the frame canvas between two canvas pixels, in a few moves (a click when they are the same).
+    window.hitDrag = (from, to, steps = 3) => { const c = $('[data-hit-canvas]'); const r = c.getBoundingClientRect(); const z = Number($('[data-frame-canvas]').dataset.zoom);
+      const at = ([x, y]) => [r.left + (x + 0.5) * z, r.top + (y + 0.5) * z]; const fire = (type, [x, y]) => c.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 31, isPrimary: true, bubbles: true, cancelable: true }));
+      const a = at(from); const b = at(to); fire('pointerdown', a); for (let i = 1; i <= steps; i++) fire('pointermove', [a[0] + ((b[0] - a[0]) * i) / steps, a[1] + ((b[1] - a[1]) * i) / steps]); fire('pointerup', b); };
+    // Where sprite pixel (x, y) is on screen in the preview (6px margin around the 96×112 frame).
+    window.previewAt = (x, y) => { const c = $('[data-preview-canvas]'); const r = c.getBoundingClientRect(); const s = r.width / (96 + 12); return [r.left + (6 + x + 0.5) * s, r.top + (6 + y + 0.5) * s]; };
+    window.hitOf = (name) => st().clips[name].hit;
+    return true;`);
+  // A press in the preview over CDP, as the user's; answers the action it plays ('' for none).
+  const pressPreview = async (x, y) => {
+    const [px, py] = await editor.run(`return previewAt(${x}, ${y});`);
+    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await editor.send('Input.dispatchMouseEvent', { type, x: px, y: py, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+    return editor.run(`await wait(60); return $('[data-preview-canvas]').dataset.reaction;`);
+  };
+  const reactionOver = () => editor.run(`for (let i = 0; i < 40 && $('[data-preview-canvas]').dataset.reaction; i++) await wait(100); return $('[data-preview-canvas]').dataset.reaction;`);
+  await check('hit: the boxes show as faint outlines; H picks 터치 영역 and they fill see-through, the art unchanged', editor, `__editorTest.selectFrame(0); await wait(50); const art = artPx(48, 73);
+    const view = [$('[data-hit-canvas]').dataset.tool, hitPx(48, 73), hitEdge(32, 64)]; key('h'); await wait(50);
+    const hit = [$('[data-hit-canvas]').dataset.tool, hitPx(48, 73), hitEdge(32, 64), hitPx(48, 90), $$('[data-hit-choose]').map((b) => b.dataset.hitChoose), artPx(48, 73) === art];
+    hitDrag([48, 73], [48, 73]); await wait(30); return [view, hit, $('[data-hit-canvas]').dataset.hitBox, hitPx(48, 73), artPx(48, 73) === art, hitOf('patted')[0].head];`,
+    [['view', 0, 89], ['hit', 64, 255, 64, ['head', 'chest', 'belly'], true], '0', 102, true, [[32, 64, 64, 83]]]);
+  await check('hit: dragging 쓰다듬기 frame 1\'s head box moves it there only, one undo step', editor, `const before = JSON.stringify(hitOf('patted').slice(1)); hitDrag([48, 73], [18, 13], 5); await wait(30);
+    const moved = [hitOf('patted')[0].head, JSON.stringify(hitOf('patted').slice(1)) === before, $('[data-hit-canvas]').dataset.hitArea]; undoButton().click(); await wait(30); const undone = hitOf('patted')[0].head;
+    $('[data-history=redo]').click(); await wait(30); return [moved, undone, hitOf('patted')[0].head];`,
+    [[[[2, 4, 34, 23]], true, 'head'], [[32, 64, 64, 83]], [[2, 4, 34, 23]]]);
+  await check('hit: a corner drag resizes down to 1×1; a drag on an empty spot draws a box for the area chosen; Delete takes it out', editor, `__editorTest.selectFrame(0); hitDrag([18, 13], [18, 13]); await wait(30); hitDrag([33, 22], [0, 0]); await wait(30); const small = hitOf('patted')[0].head; undoButton().click(); await wait(30);
+    $('[data-hit-choose=chest]').click(); await wait(30); hitDrag([70, 10], [80, 20]); await wait(30); const drawn = [hitOf('patted')[0].chest, $('[data-hit-canvas]').dataset.hitBox, $('[data-hit-delete]').disabled];
+    key('Delete'); await wait(30); return [small, hitOf('patted')[0].head, drawn, hitOf('patted')[0].chest, $('[data-hit-canvas]').dataset.hitBox];`,
+    [[[2, 4, 3, 5]], [[2, 4, 34, 23]], [[[32, 83, 64, 97], [70, 10, 81, 21]], '1', false], [[32, 83, 64, 97]], '']);
+  await check('hit: an area the user names gets a box of its own (drawHit); a name not lowerCamel is refused', editor, `const name = $('[data-hit-name]'); const enter = (v) => { name.value = v; name.dispatchEvent(new Event('input', { bubbles: true })); name.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); };
+    enter('Tail'); await wait(30); const refused = [name.classList.contains('bad'), $$('[data-hit-choose]').length]; enter('tail'); await wait(30); const added = [$$('[data-hit-choose]').map((b) => b.dataset.hitChoose), $('[data-hit-canvas]').dataset.hitArea];
+    __editorTest.drawHit('tail', [0, 100, 8, 112]); await wait(30); const tail = hitOf('patted')[0].tail; undoButton().click(); await wait(30); $('[data-hit-choose=head]').click(); return [refused, added, tail, hitOf('patted')[0].tail];`,
+    [[true, 3], [['head', 'chest', 'belly', 'tail'], 'tail'], [[0, 100, 8, 112]], undefined]);
+  await check('hit: 모든 프레임에 적용 puts frame 1\'s boxes on every frame, one step', editor, `const first = JSON.stringify(hitOf('patted')[0]); $('[data-hit-all]').click(); await wait(30); const all = hitOf('patted').map((h) => JSON.stringify(h) === first);
+    undoButton().click(); await wait(30); const undone = hitOf('patted').map((h) => JSON.stringify(h) === first); $('[data-history=redo]').click(); await wait(500); return [all, undone.slice(1).every((same) => !same)];`,
+    [[true, true, true, true], true]);
+  {
+    const old = await pressPreview(48, 70);
+    const moved = await pressPreview(18, 13);
+    result('hit: in the preview the old head spot does nothing, the moved box plays 쓰다듬기', [old, moved], ['', 'patted']);
+    await reactionOver();
+  }
+  await check('hit: on 걷기 frame 1 the head box moves, on every frame, the preview walking right (mirrored)', editor, `$('[data-clip=walk]').click(); await wait(50); hitDrag([48, 73], [18, 13], 4); await wait(30); $('[data-hit-all]').click(); $('[data-walk-way=R]').click(); await wait(600);
+    return [$('[data-hit-canvas]').dataset.tool, hitOf('walk').map((h) => JSON.stringify(h.head)), st().clips.walk.facing];`,
+    ['hit', Array(4).fill('[[2,4,34,23]]'), 'left']);
+  {
+    // walkR draws the left-facing art flipped: the box at x 2..34 shows at 62..94.
+    const straight = await pressPreview(18, 13);
+    const mirrored = await pressPreview(95 - 18, 13);
+    result('hit: walkR (flipped) reacts at the mirrored spot only', [straight, mirrored], ['', 'patted']);
+    await reactionOver();
+  }
   if (process.env.EDITOR_CHECK_MOTION_SHOT) {
-    await editor.run(`__editorTest.selectFrame(2); $('[data-onion-count="2"]').click(); $('[data-onion-next]').click(); await wait(400); return true;`);
+    // The 동작 tab mid touch-box editing: 걷기 frame 2 chosen, the onion skin 2 frames each way, its head box chosen.
+    // (The next frames' toggle is set, not flipped: it is left as it was found.)
+    await editor.run(`$('[data-walk-way=L]').click(); __editorTest.selectFrame(1); $('[data-onion-count="2"]').click(); window.__next = $('[data-onion-next]').getAttribute('aria-pressed'); if (__next !== 'true') $('[data-onion-next]').click(); await wait(50); hitDrag([18, 13], [18, 13]); await wait(400); return true;`);
     const { data } = await editor.send('Page.captureScreenshot', { format: 'png' });
     writeFileSync(process.env.EDITOR_CHECK_MOTION_SHOT, Buffer.from(data, 'base64'));
     console.log(`  screenshot: ${process.env.EDITOR_CHECK_MOTION_SHOT}`);
-    await editor.run(`$('[data-onion-count="1"]').click(); $('[data-onion-next]').click(); await wait(30); return true;`);
+    await editor.run(`$('[data-onion-count="1"]').click(); if (__next !== 'true') $('[data-onion-next]').click(); await wait(30); return true;`);
   }
+  await check('hit: H again goes back to viewing; another action\'s boxes stay its own', editor, `$('[data-walk-way=L]').click(); key('h'); await wait(30); $('[data-clip=patted]').click(); await wait(30);
+    return [$('[data-hit-canvas]').dataset.tool, $$('[data-hit-choose]').length, hitOf('patted')[0].head, hitOf('idle')[0].head];`,
+    ['view', 0, [[2, 4, 34, 23]], [[32, 64, 64, 83]]]);
   await check('motion: a frame taken out on the timeline comes back with undo', editor, `__editorTest.selectFrame(1); await wait(30); $('[data-frame-remove]').click(); await wait(80); const removed = [st().clips.patted.frames, $$('[data-timeline-frame]').length]; undoButton().click(); await wait(80); return [removed, st().clips.patted.frames, $$('[data-timeline-frame]').length];`,
     [[3, 3], 4, 4]);
   await check('motion: frame times one by one and all at once, with the total', editor, `const set = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };

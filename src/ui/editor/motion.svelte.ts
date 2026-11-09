@@ -1,7 +1,8 @@
-import { frameAt, type Clip, type ClipName } from '../../domain/character/clips';
+import type { Box } from '../../domain/character/pack';
+import { frameAt, HIT_AREAS, hitToAll, isHitName, setHit, type Clip, type ClipName } from '../../domain/character/clips';
 import { isDrawn } from '../../domain/character/parts';
 import { onionFrames, type OnionFrame } from '../../domain/character/onion';
-import { editor } from './draft.svelte';
+import { editClip, editor } from './draft.svelte';
 
 // The 동작 tab's view state (#26): the action being looked at, its frame,
 // playback and the onion skin. Not in the draft, not undoable, not saved.
@@ -11,6 +12,9 @@ import { editor } from './draft.svelte';
 //   motion.playing / motion.speed
 //   motion.onion                 { on, count: 1–3 frames each way, next: the frames after too }
 //   motion.walkWay               which way the preview walks: 'L' (walkL) or 'R'
+//   motion.tool                  the canvas tool: 'view', or 'hit' (터치 영역, H) to draw touch boxes
+//   motion.hit                   { area: where new boxes go, box: the chosen box (its index in
+//                                that area, on the frame shown) or null, names: areas the user added }
 
 export const SPEEDS = [0.5, 1, 2] as const;
 export type Speed = (typeof SPEEDS)[number];
@@ -21,7 +25,9 @@ export const motion = $state({
   playing: false,
   speed: 1 as Speed,
   onion: { on: true, count: 1 as 1 | 2 | 3, next: false },
-  walkWay: 'L' as 'L' | 'R'
+  walkWay: 'L' as 'L' | 'R',
+  tool: 'view' as 'view' | 'hit',
+  hit: { area: 'head' as string, box: null as number | null, names: [] as string[] }
 });
 
 export const clipNow = (): Clip | undefined => editor.clip(motion.clip);
@@ -88,11 +94,13 @@ export const selectClip = (name: ClipName) => {
   stop();
   motion.clip = name;
   motion.frame = 0;
+  motion.hit.box = null;
 };
 export const selectFrame = (i: number) => {
   stop();
   motion.frame = i;
   motion.frame = frameNow();
+  motion.hit.box = null;
 };
 // One frame forward or back, around the ends.
 export const step = (by: 1 | -1) => {
@@ -100,4 +108,40 @@ export const step = (by: 1 | -1) => {
   if (!n) return;
   stop();
   motion.frame = (frameNow() + by + n) % n;
+  motion.hit.box = null;
 };
+
+// Touch boxes on the frame shown. The areas offered: head, chest, belly, the
+// names on the clip's frames and the ones added here.
+export const hitAreas = (): string[] => {
+  const onFrames = clipNow()?.frames.flatMap((f) => Object.keys(f.hit)) ?? [];
+  return [...new Set([...HIT_AREAS, ...onFrames, ...motion.hit.names])];
+};
+export const hitNow = (): Record<string, Box[]> => clipNow()?.frames[frameNow()]?.hit ?? {};
+export const chosenBox = (): Box | undefined => (motion.hit.box === null ? undefined : hitNow()[motion.hit.area]?.[motion.hit.box]);
+
+export const setTool = (tool: 'view' | 'hit') => {
+  motion.tool = tool;
+  motion.hit.box = null;
+};
+export const chooseArea = (area: string) => {
+  motion.hit.area = area;
+  motion.hit.box = null;
+};
+// A name the user adds (head, tail, leftEar…); false when it is not one.
+export const addHitName = (name: string) => {
+  if (!isHitName(name)) return false;
+  if (!hitAreas().includes(name)) motion.hit.names.push(name);
+  chooseArea(name);
+  return true;
+};
+// The boxes of one area on the frame shown; `merge` keeps a drag one undo step.
+export const setHitNow = (area: string, boxes: Box[], merge?: string) =>
+  editClip(motion.clip, (c) => setHit(c, frameNow(), area, boxes), merge ? { merge, window: Infinity } : undefined);
+export const deleteChosenBox = () => {
+  const { area, box } = motion.hit;
+  if (!chosenBox() || box === null) return;
+  setHitNow(area, (hitNow()[area] ?? []).filter((_, j) => j !== box));
+  motion.hit.box = null;
+};
+export const hitOnAllFrames = () => editClip(motion.clip, (c) => hitToAll(c, frameNow()));

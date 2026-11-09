@@ -23,7 +23,8 @@
   let ready = $state(false);
   let problem = $state('');
   let canvas = $state<HTMLCanvasElement>();
-  let playing: { state: string; until: number } | null = null;
+  // The action a press is playing (data-reaction shows it to the editor check).
+  let playing = $state<{ state: string; until: number } | null>(null);
 
   const gridW = $derived(frameW + MARGIN * 2);
   const gridH = $derived(frameH + MARGIN * 2);
@@ -97,6 +98,7 @@
   <canvas
     bind:this={canvas}
     data-preview-canvas
+    data-reaction={playing?.state ?? ''}
     hidden={!ready}
     width={gridW * scale}
     height={gridH * scale}

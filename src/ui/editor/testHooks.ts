@@ -1,4 +1,5 @@
 import type { ClipName } from '../../domain/character/clips';
+import type { Box } from '../../domain/character/pack';
 import { depthOf, partBox, pivotOf } from '../../domain/character/parts';
 import { bounds } from '../../domain/character/pixels';
 import { drawOrder, partIds } from '../../domain/character/placement';
@@ -7,7 +8,7 @@ import { editorApi } from './api';
 import { cutout, loadUnderlay } from './cutout.svelte';
 import { editor, reset, setPart } from './draft.svelte';
 import { bringInSheet, imports, openLayered, sheetRows } from './imports.svelte';
-import { frameNow, motion, onionNow, selectClip, selectFrame } from './motion.svelte';
+import { frameNow, hitNow, motion, onionNow, selectClip, selectFrame, setHitNow } from './motion.svelte';
 import { notice } from './pictures.svelte';
 import type { ImportedImage, ImportedLayers, TestImportKind } from '../../domain/character-editor/ipc';
 
@@ -22,7 +23,8 @@ import type { ImportedImage, ImportedLayers, TestImportKind } from '../../domain
 // left out, brought in as the sheet dialog's 불러오기 does; `openSheet` opens
 // the sheet dialog on the bytes instead, as 시트 불러오기 does after the file picker.
 // `motion` reads the 동작 tab (the action, its frame, playback, the onion
-// frames drawn); `selectClip` / `selectFrame` choose there as a click does.
+// frames drawn); `selectClip` / `selectFrame` choose there as a click does;
+// `drawHit` adds a touch box to an area of the frame shown, as a drag there does.
 
 export type EditorTestHooks = {
   // `rgba`: canvas w×h×4 bytes, row by row; `variant` puts it in a variant of the part.
@@ -34,6 +36,7 @@ export type EditorTestHooks = {
   motion(): { clip: string; frame: number; playing: boolean; onion: number[] };
   selectClip(name: ClipName): void;
   selectFrame(i: number): void;
+  drawHit(area: string, box: Box): void;
   // One pixel of a part (at rest), or of the underlay's uncut rest, as 0xAABBGGRR (0 when none).
   pixel(id: string, x: number, y: number): number;
   underlayPixel(x: number, y: number): number;
@@ -112,6 +115,7 @@ export const installTestHooks = (target: Window = window) => {
     motion: () => ({ clip: motion.clip, frame: frameNow(), playing: motion.playing, onion: onionNow().map((o) => o.index) }),
     selectClip: (name) => selectClip(name),
     selectFrame: (i) => selectFrame(i),
+    drawHit: (area, box) => setHitNow(area, [...(hitNow()[area] ?? []), box]),
     pixel: (id, x, y) => editor.draft.parts.find((p) => p.id === id)?.pixels.data[y * editor.draft.canvas.w + x] ?? 0,
     underlayPixel: (x, y) => editor.underlay?.rest.data[y * editor.draft.canvas.w + x] ?? 0,
     state: () => {

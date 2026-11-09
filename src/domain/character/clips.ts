@@ -132,3 +132,51 @@ export const frameAt = (clip: Clip, elapsedMs: number): number => {
   }
   return loopFrom;
 };
+
+// Touch boxes, drawn per frame (#26). Areas are head, chest and belly, or a
+// name the user adds. The colours are the design tokens long, break and goal
+// (src/ui/theme/tokens.ts; the domain cannot import the UI); an added name is ink-2.
+export const HIT_AREAS = ['head', 'chest', 'belly'] as const;
+export const HIT_COLORS: Record<(typeof HIT_AREAS)[number], string> = { head: '#ff6fae', chest: '#8fc7ff', belly: '#f7f26b' };
+export const HIT_OTHER_COLOR = '#c9c0e6';
+export const hitColor = (area: string) => (HIT_COLORS as Record<string, string>)[area] ?? HIT_OTHER_COLOR;
+export const isHitName = (name: string) => /^[a-z][a-zA-Z0-9]{0,15}$/.test(name);
+
+export type BoxHandle = 'move' | 'nw' | 'ne' | 'sw' | 'se';
+
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+// A box dragged by a corner or (move) as a whole, by dx, dy canvas pixels:
+// kept inside the canvas and at least 1×1.
+export const dragBox = ([x0, y0, x1, y1]: Box, handle: BoxHandle, dx: number, dy: number, canvas: { w: number; h: number }): Box => {
+  const { w, h } = canvas;
+  if (handle === 'move') {
+    const nx = clamp(x0 + dx, 0, w - (x1 - x0));
+    const ny = clamp(y0 + dy, 0, h - (y1 - y0));
+    return [nx, ny, nx + (x1 - x0), ny + (y1 - y0)];
+  }
+  const left = handle === 'nw' || handle === 'sw';
+  const top = handle === 'nw' || handle === 'ne';
+  return [
+    left ? clamp(x0 + dx, 0, x1 - 1) : x0,
+    top ? clamp(y0 + dy, 0, y1 - 1) : y0,
+    left ? x1 : clamp(x1 + dx, x0 + 1, w),
+    top ? y1 : clamp(y1 + dy, y0 + 1, h)
+  ];
+};
+
+// Frame i's boxes for one area; none ([]) takes the area out.
+export const setHit = (clip: Clip, i: number, area: string, boxes: Box[]): Clip => {
+  const frame = clip.frames[i];
+  if (!frame) return clip;
+  const { [area]: _, ...rest } = frame.hit;
+  const hit = boxes.length ? { ...rest, [area]: boxes.map((b) => [...b] as Box) } : rest;
+  return { ...clip, frames: clip.frames.map((f, j) => (j === i ? { ...f, hit } : f)) };
+};
+
+// Frame i's boxes put on every frame (모든 프레임에 적용).
+export const hitToAll = (clip: Clip, i: number): Clip => {
+  const frame = clip.frames[i];
+  if (!frame) return clip;
+  return { ...clip, frames: clip.frames.map((f) => ({ ...f, hit: copyHit(frame.hit) })) };
+};

@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { dragBox, hitColor, type BoxHandle } from '../../domain/character/clips';
+  import type { Box } from '../../domain/character/pack';
   import type { Pixels } from '../../domain/character/pixels';
   import { composite } from '../../domain/character/placement';
-  import { drawChecker, imageOf } from './canvas';
+  import { dragOffset, drawChecker, imageOf, pixelAt } from './canvas';
   import { editor } from './draft.svelte';
-  import { clipNow, frameNow, framesOnly, onionNow } from './motion.svelte';
+  import { chosenBox, clipNow, frameNow, framesOnly, hitNow, motion, onionNow, setHitNow, stop } from './motion.svelte';
 
   // The 동작 tab's canvas (#26): the frame shown, at the largest whole-number
   // zoom that fits (at most the top bar's), over the checkerboard, with a 1px
@@ -11,15 +13,28 @@
   // after tinted blue, fainter the farther they are; it is drawn here only,
   // never in the preview. An action without frames shows the parts at rest
   // (a character of frames only: its first idle frame).
+  //
+  // The frame's touch boxes lie on top, drawn in screen pixels so the art shows
+  // through and is never changed: each box filled 25% in its area's colour with
+  // a 1px solid outline; the chosen box 40% with corner handles. With the
+  // 터치 영역 tool (H) a drag on an empty spot draws a box for the area chosen,
+  // a drag on a box moves it, on a handle resizes it; one drag is one undo
+  // step. With any other tool the boxes show as faint outlines only.
 
   let { zoom: maxZoom }: { zoom: number } = $props();
 
   const TINTS = { prev: 'rgba(255, 70, 70, 0.6)', next: 'rgba(70, 140, 255, 0.6)' } as const;
   // The grid only once a pixel is big enough to see it between the lines.
   const GRID_FROM = 4;
+  // Box fill (chosen box: CHOSEN), outlines with another tool, handle size in screen pixels.
+  const FILL = 0.25;
+  const CHOSEN = 0.4;
+  const FAINT = 0.35;
+  const HANDLE = 6;
 
   let art = $state<HTMLCanvasElement>();
   let grid = $state<HTMLCanvasElement>();
+  let hits = $state<HTMLCanvasElement>();
   let boxW = $state(0);
   let boxH = $state(0);
   const W = $derived(editor.draft.canvas.w);
@@ -78,6 +93,132 @@
     for (let x = z; x < w; x += z) ctx.fillRect(x, 0, 1, h);
     for (let y = z; y < h; y += z) ctx.fillRect(0, y, w, 1);
   });
+
+  // The touch boxes, in screen pixels: the chosen one last, over the others.
+  const editing = $derived(motion.tool === 'hit' && Boolean(clip));
+  const screenBox = (b: Box, z: number) => [b[0] * z, b[1] * z, (b[2] - b[0]) * z, (b[3] - b[1]) * z] as const;
+  // The handles sit inside the corners, so a box on the canvas edge keeps them.
+  const handles = (b: Box, z: number): [Exclude<BoxHandle, 'move'>, number, number][] => {
+    const [x, y, w, h] = screenBox(b, z);
+    const s = Math.min(HANDLE, w, h);
+    return [['nw', x, y], ['ne', x + w - s, y], ['sw', x, y + h - s], ['se', x + w - s, y + h - s]];
+  };
+  $effect(() => {
+    const ctx = hits?.getContext('2d');
+    if (!ctx) return;
+    const z = zoom;
+    ctx.clearRect(0, 0, W * z, H * z);
+    if (!clip) return;
+    const hit = hitNow();
+    const chosen = editing ? chosenBox() : undefined;
+    const draw = (b: Box, color: string, fill: number) => {
+      const [x, y, w, h] = screenBox(b, z);
+      if (fill) {
+        ctx.globalAlpha = fill;
+        ctx.fillStyle = color;
+        ctx.fillRect(x, y, w, h);
+      }
+      ctx.globalAlpha = editing ? 1 : FAINT;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    };
+    for (const [area, boxes] of Object.entries(hit)) for (const b of boxes) if (b !== chosen) draw(b, hitColor(area), editing ? FILL : 0);
+    ctx.globalAlpha = 1;
+    if (!chosen) return;
+    const color = hitColor(motion.hit.area);
+    draw(chosen, color, CHOSEN);
+    ctx.globalAlpha = 1;
+    const s = Math.min(HANDLE, (chosen[2] - chosen[0]) * z, (chosen[3] - chosen[1]) * z);
+    for (const [, x, y] of handles(chosen, z)) {
+      ctx.fillStyle = '#0b0918';
+      ctx.fillRect(x, y, s, s);
+      ctx.fillStyle = color;
+      ctx.fillRect(x + 1, y + 1, s - 2, s - 2);
+    }
+  });
+
+  // What is under a point on the overlay: a handle of the chosen box, a box
+  // (the chosen area's first), or nothing.
+  const under = (sx: number, sy: number): { area: string; index: number; handle: BoxHandle } | null => {
+    const chosen = chosenBox();
+    if (chosen && motion.hit.box !== null) {
+      for (const [handle, x, y] of handles(chosen, zoom).reverse()) {
+        if (sx >= x - 2 && sx < x + HANDLE + 2 && sy >= y - 2 && sy < y + HANDLE + 2) return { area: motion.hit.area, index: motion.hit.box, handle };
+      }
+    }
+    const [px, py] = [Math.floor(sx / zoom), Math.floor(sy / zoom)];
+    const areas = Object.entries(hitNow()).sort(([a], [b]) => Number(b === motion.hit.area) - Number(a === motion.hit.area));
+    for (const [area, boxes] of areas) {
+      const index = boxes.findIndex((b) => px >= b[0] && px < b[2] && py >= b[1] && py < b[3]);
+      if (index >= 0) return { area, index, handle: 'move' };
+    }
+    return null;
+  };
+  const CURSORS: Record<BoxHandle, string> = { move: 'move', nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize' };
+  let cursor = $state('crosshair');
+
+  // A drag: a box moved or resized from where it started, or a new box drawn
+  // from the pixel pressed. Each is one undo step (merged under its id).
+  type Drag = { kind: 'box'; area: string; index: number; handle: BoxHandle; start: Box; from: [number, number]; at: [number, number] } | { kind: 'new'; area: string; base: Box[]; from: [number, number]; to: [number, number] };
+  let drag: (Drag & { id: string }) | null = null;
+  let drags = 0;
+
+  const local = (e: PointerEvent) => {
+    const r = hits!.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  };
+  const onpointerdown = (e: PointerEvent) => {
+    if (e.button !== 0 || !hits || !editing) return;
+    e.preventDefault();
+    if (motion.playing) stop();
+    try {
+      hits.setPointerCapture(e.pointerId);
+    } catch {
+      // a synthetic pointer (the editor check) cannot be captured
+    }
+    const id = `hit:${++drags}`;
+    const found = under(...(local(e) as [number, number]));
+    if (found) {
+      motion.hit.area = found.area;
+      motion.hit.box = found.index;
+      const start = hitNow()[found.area][found.index];
+      drag = { kind: 'box', ...found, start: [...start] as Box, from: [e.clientX, e.clientY], at: [0, 0], id };
+      return;
+    }
+    motion.hit.box = null;
+    const p = pixelAt(e.clientX, e.clientY, hits.getBoundingClientRect(), zoom);
+    const area = motion.hit.area;
+    drag = { kind: 'new', area, base: [...(hitNow()[area] ?? [])], from: p, to: p, id };
+  };
+  const onpointermove = (e: PointerEvent) => {
+    if (!hits || !editing) return;
+    if (!drag) {
+      const found = under(...(local(e) as [number, number]));
+      cursor = found ? CURSORS[found.handle] : 'crosshair';
+      return;
+    }
+    if (drag.kind === 'box') {
+      const at = dragOffset(drag.from[0], drag.from[1], e.clientX, e.clientY, zoom);
+      if (at[0] === drag.at[0] && at[1] === drag.at[1]) return;
+      drag.at = at;
+      const boxes = [...(hitNow()[drag.area] ?? [])];
+      if (!boxes[drag.index]) return;
+      boxes[drag.index] = dragBox(drag.start, drag.handle, at[0], at[1], { w: W, h: H });
+      setHitNow(drag.area, boxes, drag.id);
+      return;
+    }
+    const [x, y] = pixelAt(e.clientX, e.clientY, hits.getBoundingClientRect(), zoom).map((v, i) => Math.max(0, Math.min((i ? H : W) - 1, v)));
+    if (x === drag.to[0] && y === drag.to[1]) return;
+    drag.to = [x, y];
+    const [fx, fy] = drag.from.map((v, i) => Math.max(0, Math.min((i ? H : W) - 1, v)));
+    const box: Box = [Math.min(fx, x), Math.min(fy, y), Math.max(fx, x) + 1, Math.max(fy, y) + 1];
+    setHitNow(drag.area, [...drag.base, box], drag.id);
+    motion.hit.box = drag.base.length;
+  };
+  const onpointerup = () => {
+    drag = null;
+  };
 </script>
 
 <div class="well" bind:clientWidth={boxW} bind:clientHeight={boxH}>
@@ -95,6 +236,22 @@
       aria-label="프레임 캔버스 {W}×{H}, {zoom}배 확대"
     ></canvas>
     <canvas bind:this={grid} class="grid" data-frame-grid width={W * zoom} height={H * zoom} aria-hidden="true"></canvas>
+    <canvas
+      bind:this={hits}
+      class="hits"
+      data-hit-canvas
+      data-tool={motion.tool}
+      data-hit-area={motion.hit.area}
+      data-hit-box={motion.hit.box ?? ''}
+      width={W * zoom}
+      height={H * zoom}
+      style:cursor={editing ? cursor : null}
+      aria-label="터치 상자"
+      {onpointerdown}
+      {onpointermove}
+      {onpointerup}
+      onpointercancel={onpointerup}
+    ></canvas>
   </div>
 </div>
 
@@ -104,5 +261,6 @@
   .well { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--color-well); }
   .stage { position: absolute; }
   canvas { display: block; image-rendering: pixelated; }
-  .grid { position: absolute; inset: 0; pointer-events: none; }
+  .grid, .hits { position: absolute; inset: 0; }
+  .grid { pointer-events: none; }
 </style>

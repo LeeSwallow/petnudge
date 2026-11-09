@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoHit, clipFromCells, clipProblems, DEFAULT_MS, duplicateFrame, frameAt, moveFrame, removeFrame, setFrameMs, setLoopFrom, type Clip, type ClipFrame } from './clips';
+import { autoHit, clipFromCells, clipProblems, DEFAULT_MS, dragBox, duplicateFrame, frameAt, HIT_COLORS, hitToAll, isHitName, moveFrame, removeFrame, setFrameMs, setHit, setLoopFrom, type Clip, type ClipFrame } from './clips';
 import { blank, hexToPixel, type Pixels } from './pixels';
 
 const rectOn = (w: number, h: number, [x0, y0, x1, y1]: [number, number, number, number]): Pixels => {
@@ -124,6 +124,54 @@ describe('clip editing', () => {
     const walk = { ...clip(2), facing: 'left' as const };
     expect(duplicateFrame(walk, 0).facing).toBe('left');
     expect(removeFrame(walk, 0).facing).toBe('left');
+  });
+});
+
+describe('touch boxes', () => {
+  const canvas = { w: 20, h: 10 };
+  const clip = (n: number): Clip => ({
+    frames: Array.from({ length: n }, (_, i) => ({ pixels: rectOn(20, 10, [i, 0, i + 1, 1]), ms: 100, hit: { head: [[i, 0, i + 2, 2]] } })),
+    loopFrom: 0
+  });
+
+  it('dragBox moves the whole box, kept inside the canvas', () => {
+    expect(dragBox([2, 2, 6, 5], 'move', 3, 1, canvas)).toEqual([5, 3, 9, 6]);
+    expect(dragBox([2, 2, 6, 5], 'move', -9, -9, canvas)).toEqual([0, 0, 4, 3]);
+    expect(dragBox([2, 2, 6, 5], 'move', 99, 99, canvas)).toEqual([16, 7, 20, 10]);
+  });
+
+  it('dragBox moves one corner, never past the canvas nor the other side (at least 1×1)', () => {
+    expect(dragBox([2, 2, 6, 5], 'se', 2, 3, canvas)).toEqual([2, 2, 8, 8]);
+    expect(dragBox([2, 2, 6, 5], 'se', -10, -10, canvas)).toEqual([2, 2, 3, 3]);
+    expect(dragBox([2, 2, 6, 5], 'se', 99, 99, canvas)).toEqual([2, 2, 20, 10]);
+    expect(dragBox([2, 2, 6, 5], 'nw', -5, -5, canvas)).toEqual([0, 0, 6, 5]);
+    expect(dragBox([2, 2, 6, 5], 'nw', 10, 10, canvas)).toEqual([5, 4, 6, 5]);
+    expect(dragBox([2, 2, 6, 5], 'ne', 1, -1, canvas)).toEqual([2, 1, 7, 5]);
+    expect(dragBox([2, 2, 6, 5], 'sw', -1, 1, canvas)).toEqual([1, 2, 6, 6]);
+  });
+
+  it('setHit sets one area of one frame, [] takes the area out; the rest is left alone', () => {
+    const c = clip(2);
+    const set = setHit(c, 1, 'chest', [[0, 0, 3, 3]]);
+    expect(set.frames[1].hit).toEqual({ head: [[1, 0, 3, 2]], chest: [[0, 0, 3, 3]] });
+    expect(set.frames[0]).toBe(c.frames[0]);
+    expect(c.frames[1].hit).toEqual({ head: [[1, 0, 3, 2]] });
+    expect(setHit(c, 0, 'head', []).frames[0].hit).toEqual({});
+    expect(setHit(c, 5, 'head', [])).toBe(c);
+  });
+
+  it('hitToAll puts frame i\'s boxes on every frame, each its own copy', () => {
+    const all = hitToAll(clip(3), 1);
+    expect(all.frames.map((f) => f.hit)).toEqual([0, 1, 2].map(() => ({ head: [[1, 0, 3, 2]] })));
+    expect(all.frames[0].hit.head).not.toBe(all.frames[2].hit.head);
+    expect(all.frames[0].hit.head[0]).not.toBe(all.frames[2].hit.head[0]);
+    expect(all.frames.map((f) => f.pixels)).toEqual(clip(3).frames.map((f) => f.pixels));
+  });
+
+  it('names areas head, chest, belly or a short camelCase name, each built-in with its own colour', () => {
+    expect(['head', 'tail', 'leftEar2'].map(isHitName)).toEqual([true, true, true]);
+    expect(['', 'Tail', '2ear', 'left-ear', 'a'.repeat(17)].map(isHitName)).toEqual([false, false, false, false, false]);
+    expect(new Set(Object.values(HIT_COLORS)).size).toBe(3);
   });
 });
 
