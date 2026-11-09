@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildPack, DEFAULT_LINES } from './buildPack';
+import { autoHit, type Clip } from './clips';
 import type { Box, FrameDef } from './pack';
 import type { CharacterDraft, Part } from './parts';
 import { blank, hexToPixel, type Pixels } from './pixels';
@@ -197,5 +198,76 @@ describe('buildPack', () => {
     expect(walk.some((f) => f.move?.body)).toBe(true); // the squash before the hop
     expect(walk.flatMap((f) => Object.keys(f.move ?? {})).every((r) => r === 'body')).toBe(true);
     expect(pack.feetY).toBe(54); // the body's lowest pixel (12/16 of 72)
+  });
+
+  describe('frame clips', () => {
+    const W = 96;
+    const H = 112;
+    const frameAt = (x: number, ms: number) => {
+      const pixels = rectOn(W, H, [x, 20, x + 30, 100]);
+      return { pixels, ms, hit: autoHit(pixels) };
+    };
+    const twoFrames = (extra: Partial<Clip> = {}): Clip => ({ frames: [frameAt(10, 100), frameAt(20, 200)], loopFrom: 0, ...extra });
+
+    it('frame clip becomes whole poses', () => {
+      const d = filled('lila');
+      const clip = twoFrames();
+      const { pack, layers } = buildPack({ ...d, clips: { patted: clip } });
+      expect(pack.poses!['patted-0']).toEqual({ cell: 'pose.patted.0', whole: true, hit: clip.frames[0].hit });
+      expect(pack.poses!['patted-1']).toEqual({ cell: 'pose.patted.1', whole: true, hit: clip.frames[1].hit });
+      expect(pack.states.patted).toEqual({ loop: [{ ms: 100, pose: 'patted-0' }, { ms: 200, pose: 'patted-1' }] });
+      expect(layers.map((l) => l.name)).toEqual(expect.arrayContaining(['pose.patted.0', 'pose.patted.1']));
+      expect(layers.find((l) => l.name === 'pose.patted.1')!.pixels).toBe(clip.frames[1].pixels);
+      expect(layers.map((l) => pack.cells[l.name])).toEqual(layers.map((_, i) => [i * W, 0]));
+      expect(pack.layers[0].group).toBe('body');
+      // the frame pictures are cells, not layers drawn in every state
+      expect(pack.layers.map((l) => l.id)).toEqual(d.parts.map((p) => p.id));
+      expect(pack.editor!.clips).toEqual({ patted: { kind: 'frames' } });
+      // other states stay templates
+      expect(pack.states.idle.blink).toBeDefined();
+    });
+
+    it('walk clip faces left by default', () => {
+      const d = filled('lila');
+      const left = buildPack({ ...d, clips: { walk: twoFrames() } }).pack;
+      expect(left.states.walkL.loop).toEqual([{ ms: 100, pose: 'walk-0' }, { ms: 200, pose: 'walk-1' }]);
+      expect(left.states.walkR.loop).toEqual([{ ms: 100, pose: 'walk-0', flip: true }, { ms: 200, pose: 'walk-1', flip: true }]);
+      expect(left.poses!['walk-0']).toMatchObject({ cell: 'pose.walk.0', whole: true });
+      expect(left.editor!.clips).toEqual({ walk: { kind: 'frames', facing: 'left' } });
+      const right = buildPack({ ...d, clips: { walk: twoFrames({ facing: 'right' }) } }).pack;
+      expect(right.states.walkL.loop.every((f) => f.flip)).toBe(true);
+      expect(right.states.walkR.loop.some((f) => f.flip)).toBe(false);
+      expect(right.editor!.clips).toEqual({ walk: { kind: 'frames', facing: 'right' } });
+    });
+
+    it('start and loop', () => {
+      const d = filled('lila');
+      const { pack } = buildPack({ ...d, clips: { poked: { frames: [frameAt(10, 100), frameAt(20, 200), frameAt(30, 300)], loopFrom: 1 } } });
+      expect(pack.states.poked).toEqual({ start: [{ ms: 100, pose: 'poked-0' }], loop: [{ ms: 200, pose: 'poked-1' }, { ms: 300, pose: 'poked-2' }] });
+    });
+
+    it('sheet-only character', () => {
+      const d = filled('lila');
+      const clip = twoFrames();
+      const { pack, layers } = buildPack({ ...d, parts: [], clips: { idle: clip } });
+      const still = clip.frames[0].pixels;
+      expect(pack.layers).toEqual([{ id: 'still', group: 'body' }]);
+      expect(layers[0]).toEqual({ name: 'still', pixels: still });
+      expect(layers.map((l) => l.name)).toEqual(['still', 'pose.idle.0', 'pose.idle.1']);
+      expect(pack.regions).toEqual({});
+      expect(pack.states.idle.loop.map((f) => f.pose)).toEqual(['idle-0', 'idle-1']);
+      expect(pack.states.dragged.loop[0].move).toBeUndefined();
+      expect(pack.states.dragged.loop[0].dx).toBe(-1);
+      for (const f of framesOf(pack.states)) expect(f.move).toBeUndefined();
+      expect(pack.hitAreas).toEqual(autoHit(still));
+      expect(pack.actions!.pat).toBeDefined();
+      expect(pack.feetY).toBe(100);
+    });
+
+    it('refuses a draft with neither a body nor idle frames', () => {
+      const d = filled('lila');
+      expect(() => buildPack({ ...d, parts: [], clips: { patted: twoFrames() } })).toThrow(/몸/);
+      expect(() => buildPack({ ...d, parts: [], clips: { idle: { frames: [], loopFrom: 0 } } })).toThrow();
+    });
   });
 });

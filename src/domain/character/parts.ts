@@ -1,3 +1,4 @@
+import { clipProblems, type Clip, type ClipName } from './clips';
 import type { Box } from './pack';
 import { bounds, type Pixels } from './pixels';
 
@@ -47,6 +48,8 @@ export type CharacterDraft = {
   parts: Part[];
   // Named expressions: per part, the variant it shows (`웃음 = 눈:smile + 입:open`).
   expressions?: Record<string, Record<string, string>>;
+  // Actions drawn frame by frame (#26); the rest stay template moves.
+  clips?: Partial<Record<ClipName, Clip>>;
 };
 
 export const ROOT = 'root';
@@ -108,7 +111,7 @@ export const subtreeOf = (draft: CharacterDraft, id: string): string[] => [id, .
 export const cellsOf = (part: Part): string[] =>
   part.variants && Object.keys(part.variants).length ? [`${part.id}.${restVariant(part)}`, ...Object.keys(part.variants).map((v) => `${part.id}.${v}`)] : [part.id];
 
-export type Problem = { code: 'canvas' | 'id' | 'duplicate' | 'parent' | 'loop' | 'depth' | 'size' | 'variant' | 'cell' | 'count' | 'body' | 'head'; message: string; part?: string };
+export type Problem = { code: 'canvas' | 'id' | 'duplicate' | 'parent' | 'loop' | 'depth' | 'size' | 'variant' | 'cell' | 'count' | 'body' | 'head' | 'clip'; message: string; part?: string };
 
 // What keeps the draft from being a character, each with a message for the user. Empty when it is one.
 export const draftProblems = (draft: CharacterDraft): Problem[] => {
@@ -137,8 +140,13 @@ export const draftProblems = (draft: CharacterDraft): Problem[] => {
     else if (depthOf(draft, part.id) > MAX_DEPTH) out.push({ code: 'depth', part: part.id, message: `부위는 ${MAX_DEPTH}단계까지 이어 붙일 수 있어요: ${part.id}` });
   }
   const drawn = (role: Part['role']) => draft.parts.filter((p) => p.role === role && isDrawn(p)).length;
-  if (!drawn('body')) out.push({ code: 'body', message: '몸 부위를 그려 주세요' });
-  if (!draft.body.merged && !drawn('head')) out.push({ code: 'head', message: '머리 부위를 그리거나, 몸을 한 덩어리로 정해 주세요' });
+  // A character drawn only as frames (no part drawn) stands as its first idle
+  // frame; parts, when there are any, need a body (and a head) as before.
+  const anyDrawn = draft.parts.some(isDrawn);
+  const framesOnly = !anyDrawn && Boolean(draft.clips?.idle?.frames.length);
+  if (!drawn('body') && !framesOnly) out.push({ code: 'body', message: anyDrawn ? '몸 부위를 그려 주세요' : '몸 부위를 그리거나 대기 동작에 프레임을 넣어 주세요' });
+  if (!framesOnly && !draft.body.merged && !drawn('head')) out.push({ code: 'head', message: '머리 부위를 그리거나, 몸을 한 덩어리로 정해 주세요' });
+  for (const [name, clip] of Object.entries(draft.clips ?? {})) if (clip) out.push(...clipProblems(name, clip, draft.canvas));
   return out;
 };
 

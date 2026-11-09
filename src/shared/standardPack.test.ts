@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildPack } from '../domain/character/buildPack';
+import { autoHit, type Clip } from '../domain/character/clips';
 import type { CharacterDraft, Part } from '../domain/character/parts';
 import { blank, hexToPixel, type Pixels } from '../domain/character/pixels';
 import { fromTemplate, TEMPLATES, type TemplateId } from '../domain/character/standard';
@@ -110,5 +111,35 @@ describe('standard pack @3', () => {
     const imported = roundTrip({ ...d, parts: [...d.parts, tail] });
     expect(imported.layers.find((l) => l.id === 'tail')!.follow).toEqual(['body', 'tail']);
     expect(imported.editor!.parts!.find((p) => p.id === 'hair.front')).toEqual({ id: 'hair.front', label: '앞머리', parent: 'root', role: 'hair', pivot: [40, 10] });
+  });
+
+  describe('frame clips (#26)', () => {
+    const clipOn = (d: CharacterDraft, frames: number, loopFrom = 0): Clip => ({
+      loopFrom,
+      frames: Array.from({ length: frames }, (_, i) => {
+        const pixels = blank(d.canvas.w, d.canvas.h);
+        for (let y = 20; y < d.canvas.h - 4; y++) for (let x = 10 + i; x < 40 + i; x++) pixels.data[y * d.canvas.w + x] = hexToPixel('#884422');
+        return { pixels, ms: 100 + i * 100, hit: autoHit(pixels) };
+      })
+    });
+
+    it('a draft with frame clips passes both validators', () => {
+      const d = filled('lila');
+      const clips = { patted: clipOn(d, 2), poked: clipOn(d, 3, 1), walk: { ...clipOn(d, 4), facing: 'right' as const } };
+      const pack = JSON.parse(JSON.stringify(buildPack({ ...d, clips }).pack));
+      expect(validatePack(pack).poses!['walk-3']).toMatchObject({ cell: 'pose.walk.3', whole: true, hit: clips.walk.frames[3].hit });
+      expect(validatePack(pack).editor!.clips).toEqual({ walk: { kind: 'frames', facing: 'right' }, patted: { kind: 'frames' }, poked: { kind: 'frames' } });
+      expect(roundTrip({ ...d, clips }).poses!['walk-3']).toMatchObject({ cell: 'pose.walk.3', whole: true });
+    });
+
+    it('a sheet-only character passes both validators', () => {
+      const d = filled('lila');
+      const draft = { ...d, parts: [], clips: { idle: clipOn(d, 2) } };
+      const pack = JSON.parse(JSON.stringify(buildPack(draft).pack));
+      expect(() => validatePack(pack)).not.toThrow();
+      const imported = roundTrip(draft);
+      expect(imported.layers).toEqual([{ id: 'still', group: 'body' }]);
+      expect(Object.keys(imported.actions!)).toEqual(['pat', 'pokeChest', 'pokeBelly']);
+    });
   });
 });

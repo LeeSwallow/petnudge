@@ -1,6 +1,7 @@
-import type { ActionDef, Box, CharacterPack, EditorPartMeta, Expression, FrameDef, HitArea, LayerDef, Move, StateDef } from './pack';
+import { autoHit, CLIP_NAMES, type Clip, type ClipName } from './clips';
+import type { ActionDef, Box, CharacterPack, EditorMeta, EditorPartMeta, Expression, FrameDef, HitArea, LayerDef, Move, PoseDef, StateDef } from './pack';
 import { ancestorsOf, cellsOf, draftProblems, partBox, picturesOf, restVariant, subtreeOf, unionBox, type CharacterDraft, type DraftLines, type Part, type Role } from './parts';
-import type { Pixels } from './pixels';
+import { bounds, type Pixels } from './pixels';
 
 // Draft → standard pack (@3) and the pictures to save as its layers (#71).
 // Nothing here is authored by hand and nothing assumes a proportion: every
@@ -9,6 +10,9 @@ import type { Pixels } from './pixels';
 // hit areas come from the roles; expressions from the variants; states and
 // actions from a template of moves on roles ("the head", "the left foot"),
 // so they fit any part layout: a one-piece critter moves its body for the head.
+// An action drawn as a frame clip (#26) becomes whole poses instead, one per
+// frame with its own touch boxes; a draft with no parts drawn at all stands
+// as its first idle frame and its template states only shake it whole.
 
 export type BuiltLayer = { name: string; pixels: Pixels };
 export type BuiltPack = { pack: CharacterPack; layers: BuiltLayer[] };
@@ -90,6 +94,15 @@ const linesOf = (lines: string[] | undefined, fallback: readonly string[]) => {
   return clean.length ? clean : [...fallback];
 };
 
+// A template frame on the still picture of a frames-only character: no parts to move or faces to show.
+const stillFrame = ({ ms, dx, dy, flip }: FrameDef): FrameDef => ({ ms, ...(dx ? { dx } : {}), ...(dy ? { dy } : {}), ...(flip ? { flip } : {}) });
+
+// A clip's frames as a state: the frames before `loopFrom` play once.
+const clipState = (name: ClipName, clip: Clip, flip: boolean): StateDef => {
+  const frames: FrameDef[] = clip.frames.map((f, i) => ({ ms: f.ms, pose: `${name}-${i}`, ...(flip ? { flip } : {}) }));
+  return { ...(clip.loopFrom ? { start: frames.slice(0, clip.loopFrom) } : {}), loop: frames.slice(clip.loopFrom) };
+};
+
 const grow = ([x0, y0, x1, y1]: Box, w: number, h: number): Box => [Math.max(0, x0 - 1), Math.max(0, y0 - 1), Math.min(w, x1 + 1), Math.min(h, y1 + 1)];
 const centreX = (box: Box) => (box[0] + box[2]) / 2;
 
@@ -108,17 +121,28 @@ export const buildPack = (draft: CharacterDraft): BuiltPack => {
   const withRole = (role: Role) => drawn.filter((d) => d.part.role === role);
   const isFace = (part: Part) => Boolean(part.variants && Object.keys(part.variants).length);
 
+  const clips = CLIP_NAMES.flatMap((name) => (draft.clips?.[name] ? [{ name, clip: draft.clips[name]! }] : []));
+  // No part drawn: the first idle frame is the picture at rest (draftProblems makes sure it exists).
+  const still = drawn.length ? undefined : draft.clips!.idle!.frames[0].pixels;
+
   const regions: Record<string, Box[]> = {};
   for (const { part, box } of drawn) regions[part.id] = [grow(box, w, h)];
   const eyes = withRole('eye');
   if (eyes.length) regions.eyes = eyes.map((d) => d.box);
 
   const followOf = (part: Part) => [...ancestorsOf(draft, part.id).filter((id) => has.has(id)), part.id, ...(part.role === 'eye' ? ['eyes'] : [])];
-  const layers: LayerDef[] = drawn.map(({ part }) => ({ id: part.id, ...(isFace(part) ? { from: 'face' as const } : {}), follow: followOf(part) }));
-  const pictures: BuiltLayer[] = drawn.flatMap(({ part }) => {
-    const all = isFace(part) ? picturesOf(part) : [part.pixels];
-    return cellsOf(isFace(part) ? part : { ...part, variants: undefined }).map((name, i) => ({ name, pixels: all[i] }));
-  });
+  const layers: LayerDef[] = still
+    ? [{ id: 'still', group: 'body' }]
+    : drawn.map(({ part }) => ({ id: part.id, ...(isFace(part) ? { from: 'face' as const } : {}), follow: followOf(part) }));
+  // A whole pose is drawn in the place of the first `group: 'body'` layer (layerCells).
+  if (clips.length && !still) layers[0] = { ...layers[0], group: 'body' };
+  const pictures: BuiltLayer[] = still
+    ? [{ name: 'still', pixels: still }]
+    : drawn.flatMap(({ part }) => {
+      const all = isFace(part) ? picturesOf(part) : [part.pixels];
+      return cellsOf(isFace(part) ? part : { ...part, variants: undefined }).map((name, i) => ({ name, pixels: all[i] }));
+    });
+  for (const { name, clip } of clips) clip.frames.forEach((f, i) => pictures.push({ name: `pose.${name}.${i}`, pixels: f.pixels }));
 
   // Role targets for the template moves.
   const bodies = withRole('body').sort((a, b) => a.box[1] - b.box[1]);
@@ -150,38 +174,63 @@ export const buildPack = (draft: CharacterDraft): BuiltPack => {
   const template: Record<string, TemplateState> = gait ? { ...TEMPLATE_STATES, walkL: { loop: flipped(gait, false) }, walkR: { loop: flipped(gait, true) } } : TEMPLATE_STATES;
   const states: Record<string, StateDef> = Object.fromEntries(Object.entries(template).map(([name, s]) => [
     name,
-    { ...s, ...(s.start ? { start: s.start.map(frameOf) } : {}), loop: s.loop.map(frameOf) } as StateDef
+    still
+      ? { ...(s.start ? { start: s.start.map((f) => stillFrame(frameOf(f))) } : {}), loop: s.loop.map((f) => stillFrame(frameOf(f))) }
+      : ({ ...s, ...(s.start ? { start: s.start.map(frameOf) } : {}), loop: s.loop.map(frameOf) } as StateDef)
   ]));
+
+  // Frame clips: a whole pose per frame, carrying its boxes (none: the pack's
+  // hit areas). One walk clip makes both walks: the one it does not face is mirrored.
+  const poses: Record<string, PoseDef> = {};
+  const clipMeta: NonNullable<EditorMeta['clips']> = {};
+  for (const { name, clip } of clips) {
+    clip.frames.forEach((f, i) => {
+      const hit = Object.fromEntries(Object.entries(f.hit).map(([area, boxes]) => [area, boxes.map((b) => [...b] as Box)]));
+      poses[`${name}-${i}`] = { cell: `pose.${name}.${i}`, whole: true, ...(Object.keys(hit).length ? { hit } : {}) };
+    });
+    if (name === 'walk') {
+      const facing = clip.facing ?? 'left';
+      states.walkL = clipState(name, clip, facing === 'right');
+      states.walkR = clipState(name, clip, facing === 'left');
+      clipMeta[name] = { kind: 'frames', facing };
+    } else {
+      states[name] = clipState(name, clip, false);
+      clipMeta[name] = { kind: 'frames' };
+    }
+  }
 
   // Hit areas: the head and everything on it (with the hair); the body's
   // halves for chest and belly, or two body parts top and bottom. A one-piece
-  // body: its top half is the head, the rest chest and belly.
-  const hitAreas: Record<string, HitArea> = {};
-  const headLayers = new Set([...heads.flatMap((d) => subtreeOf(draft, d.part.id)), ...withRole('hair').map((d) => d.part.id)]);
-  const order = layers.map((l) => l.id);
-  const [x0, y0, x1, y1] = unionBox(bodies.map((d) => d.box))!;
-  const split = (top: number, bottom: number) => Math.max(top + 1, Math.floor((top + bottom) / 2));
-  if (headLayers.size && heads.length) {
-    hitAreas.head = { layers: order.filter((id) => headLayers.has(id)) };
-    if (bodies.length >= 2) {
-      hitAreas.chest = { layers: [bodies[0].part.id] };
-      hitAreas.belly = { layers: [bodies[1].part.id] };
+  // body: its top half is the head, the rest chest and belly. A still picture
+  // (no parts): boxes from its outline, like a frame's.
+  const hitAreas: Record<string, HitArea> = still ? autoHit(still) : {};
+  if (!still) {
+    const headLayers = new Set([...heads.flatMap((d) => subtreeOf(draft, d.part.id)), ...withRole('hair').map((d) => d.part.id)]);
+    const order = layers.map((l) => l.id);
+    const [x0, y0, x1, y1] = unionBox(bodies.map((d) => d.box))!;
+    const split = (top: number, bottom: number) => Math.max(top + 1, Math.floor((top + bottom) / 2));
+    if (headLayers.size && heads.length) {
+      hitAreas.head = { layers: order.filter((id) => headLayers.has(id)) };
+      if (bodies.length >= 2) {
+        hitAreas.chest = { layers: [bodies[0].part.id] };
+        hitAreas.belly = { layers: [bodies[1].part.id] };
+      } else {
+        const waist = split(y0, y1);
+        hitAreas.chest = [[x0, y0, x1, Math.min(waist, y1)]];
+        if (waist < y1) hitAreas.belly = [[x0, waist, x1, y1]];
+      }
     } else {
-      const waist = split(y0, y1);
-      hitAreas.chest = [[x0, y0, x1, Math.min(waist, y1)]];
+      const neck = split(y0, y1);
+      hitAreas.head = [[x0, y0, x1, Math.min(neck, y1)]];
+      const waist = split(neck, y1);
+      if (neck < y1) hitAreas.chest = [[x0, neck, x1, Math.min(waist, y1)]];
       if (waist < y1) hitAreas.belly = [[x0, waist, x1, y1]];
     }
-  } else {
-    const neck = split(y0, y1);
-    hitAreas.head = [[x0, y0, x1, Math.min(neck, y1)]];
-    const waist = split(neck, y1);
-    if (neck < y1) hitAreas.chest = [[x0, neck, x1, Math.min(waist, y1)]];
-    if (waist < y1) hitAreas.belly = [[x0, waist, x1, y1]];
-  }
-  const areaOf = (ids: string[]) => (ids.length ? { layers: ids } : undefined);
-  for (const [area, ids] of [['armL', handsL], ['armR', handsR], ['legL', feetL], ['legR', feetR]] as const) {
-    const def = areaOf(ids);
-    if (def) hitAreas[area] = def;
+    const areaOf = (ids: string[]) => (ids.length ? { layers: ids } : undefined);
+    for (const [area, ids] of [['armL', handsL], ['armR', handsR], ['legL', feetL], ['legR', feetR]] as const) {
+      const def = areaOf(ids);
+      if (def) hitAreas[area] = def;
+    }
   }
 
   // Expressions: per face part (one with variants) the variant shown.
@@ -207,18 +256,19 @@ export const buildPack = (draft: CharacterDraft): BuiltPack => {
   const persona = draft.persona?.trim();
   const pack: CharacterPack = {
     format: 'study-pet-character@3',
-    editor: { version: 1, body: { ...draft.body }, parts: meta },
+    editor: { version: 1, body: { ...draft.body }, parts: meta, ...(clips.length ? { clips: clipMeta } : {}) },
     id: draft.id,
     name: draft.name.trim(),
     ...(persona ? { persona } : {}),
     frame: { w, h },
     // On the ground: the lowest foot, or the lowest pixel of a body without feet.
-    feetY: Math.max(...(withRole('foot').length ? withRole('foot') : drawn).map((d) => d.box[3])),
+    feetY: still ? bounds(still)?.[3] ?? h : Math.max(...(withRole('foot').length ? withRole('foot') : drawn).map((d) => d.box[3])),
     sheet: 'sheet.png',
     // One row, in layer order: a preview can draw from the layers as they are.
     cells: Object.fromEntries(pictures.map(({ name }, i) => [name, [i * w, 0] as [number, number]])),
     layers,
     expressions,
+    ...(clips.length ? { poses } : {}),
     regions,
     states,
     slots: {},
