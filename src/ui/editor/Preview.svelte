@@ -10,8 +10,8 @@
   // the last change) and handed to the pet's renderer, drawn every animation
   // frame in `state`. A press plays the action of the area under it for its
   // ms, as on the pet. The renderer keeps one character per window, so the
-  // editor has one preview. A draft that cannot be built keeps the last
-  // picture and says why under it.
+  // editor shows one preview at a time. A draft that cannot be built keeps
+  // the last picture (or the empty state) and says why under it.
   let { draft, state: playState, onarea }: { draft: CharacterDraft; state: string; onarea?: (area: string) => void } = $props();
 
   // Room around the frame (grid pixels) for jumps, steps and the outline.
@@ -29,11 +29,15 @@
   const gridH = $derived(frameH + MARGIN * 2);
   const scale = $derived(gridW && boxW ? Math.max(1, Math.floor(Math.min(boxW / gridW, boxH / gridH))) : 1);
 
-  // Built after a pause; loads run one after another, so the latest draft is the one shown.
+  // Built after a pause; loads run one after another, so the latest draft is
+  // the one shown. Each draft is a generation: an older load still finishing
+  // shows its picture but leaves the message to the newer draft.
   let loading = Promise.resolve();
+  let generation = 0;
   $effect(() => {
     const current = draft;
     const timer = setTimeout(() => {
+      const mine = ++generation;
       const problems = draftProblems(current);
       if (problems.length) {
         problem = problems[0].message;
@@ -46,10 +50,10 @@
           frameW = built.pack.frame.w;
           frameH = built.pack.frame.h;
           playing = null;
-          problem = '';
           ready = true;
+          if (mine === generation) problem = '';
         } catch (e) {
-          problem = e instanceof Error ? e.message : String(e);
+          if (mine === generation) problem = e instanceof Error ? e.message : String(e);
         }
       });
     }, 150);
@@ -99,7 +103,7 @@
     {onpointerdown}
   ></canvas>
 </div>
-{#if ready && problem}<p class="problem" role="status" data-preview-problem>{problem}</p>{/if}
+{#if problem}<p class="problem" role="status" data-preview-problem>{problem}</p>{/if}
 
 <style>
   /* The canvas sits over the box, so its size never changes the box it is fitted to. */

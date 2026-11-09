@@ -59,3 +59,7 @@ export const drawChecker = (ctx: CanvasRenderingContext2D, width: number, height
   ctx.fillStyle = CHECKER_COLORS[1];
   for (const [x, y, w, h] of checkerSquares(width, height)) ctx.fillRect(x, y, w, h);
 };
+
+// A picture as ImageData, sharing its bytes (Pixels are 0xAABBGGRR, ImageData's order).
+export const imageOf = (px: { w: number; h: number; data: Uint32Array }) =>
+  new ImageData(new Uint8ClampedArray(px.data.buffer as ArrayBuffer, px.data.byteOffset, px.w * px.h * 4), px.w, px.h);

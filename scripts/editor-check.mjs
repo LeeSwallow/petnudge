@@ -13,7 +13,8 @@
 // EDITOR_CHECK_CUTOUT_SHOT=<file.png> saves a screenshot mid cut-out (the
 // 원본 underlay, a selection and a filled part). EDITOR_CHECK_TEMPLATE_SHOTS=<dir>
 // saves the editor with the critter and the tall templates, synthetic art in
-// their parts (#71).
+// their parts (#71). EDITOR_CHECK_MOTION_SHOT=<file.png> saves the 동작 tab
+// with a sheet's frames in, the onion skin on (#26).
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -127,7 +128,6 @@ const PLACE_HELPERS = `
   window.previewInk = () => { const d = previewPixels(); let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; };
   // Whether the preview shows colour #rrggbb anywhere.
   window.previewHas = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); const d = previewPixels(); for (let i = 0; i < d.length; i += 4) if (d[i] === r && d[i + 1] === g && d[i + 2] === b && d[i + 3] === 255) return true; return false; };
-  window.previewState = async (name) => { const el = $('[data-preview-state]'); el.value = name; el.dispatchEvent(new Event('change', { bubbles: true })); await wait(100); };
   window.st = () => __editorTest.state();
   window.box = (layer) => st().boxes[layer];
   window.zoom = () => Number($('[data-canvas]').dataset.zoom);
@@ -283,17 +283,17 @@ try {
   await check('editor: the canvas is 96×112 at 4×', editor, `const c = $('[data-canvas]'); return [c.width, c.height, c.dataset.zoom, c.clientWidth, c.clientHeight, getComputedStyle(c).imageRendering, text('#canvas-title'), $('[data-canvas-w]').value, $('[data-canvas-h]').value];`,
     [96, 112, '4', 384, 448, 'pixelated', '캔버스 96×112 · 4배', '96', '112']);
   await check('editor: the canvas shows a checkerboard', editor, `const ctx = $('[data-canvas]').getContext('2d'); const px = (x, y) => [...ctx.getImageData(x, y, 1, 1).data].join(','); return [px(0, 0) === px(8, 0), px(0, 0) !== px(4, 0), px(0, 0) !== px(0, 4), px(95, 111) !== '0,0,0,0'];`, [true, true, true, true]);
-  await check('editor: the preview waits for parts, its state 대기', editor, `return [shown($('[data-preview-frame]')), shown($('[data-preview-canvas]')), text('[data-preview-frame]'), $('[data-preview-state]').value];`, [true, false, '부위를 넣으면 여기서 움직여요', 'idle']);
+  await check('editor: the preview waits for parts and says what is missing', editor, `await wait(300); return [shown($('[data-preview-frame]')), shown($('[data-preview-canvas]')), text('[data-preview]'), text('[data-preview-problem]')];`, [true, false, '부위를 넣으면 여기서 움직여요', '몸 부위를 그리거나 대기 동작에 프레임을 넣어 주세요']);
   await check('editor: 열기 / 저장 wait for a later issue, 새로 만들기 and 불러오기 are on', editor, `return [$$('.topbar [data-action]').map((b) => b.textContent.trim() + (b.disabled ? ':off' : '')), $$('.topbar [data-import]').map((b) => b.textContent.trim() + (b.disabled ? ':off' : ''))];`,
     [['새로 만들기', '열기:off', '저장:off'], ['그림 불러오기', '레이어 파일', '시트 불러오기', '다른 캐릭터에서']]);
   await check('editor: the 캐릭터 tab is a placeholder, and back', editor, `$('[data-editor-tab=character]').click(); await wait(150); const placeholder = [shown($('[data-pane=character]')), $$('[data-pane=slots]').length]; $('[data-editor-tab=parts]').click(); await wait(150); return [$$('[data-editor-tab]').map((e) => e.textContent.trim()), placeholder, $$('[data-pane]').length];`,
-    [['부위', '캐릭터'], [true, 0], 3]);
+    [['부위', '동작', '캐릭터'], [true, 0], 3]);
   await check('editor: lists characters over editor:list-characters', editor, `const r = await editorApi.listCharacters(); return [r.ok, r.value.find((c) => c.id === 'lila'), Object.keys(r.value[0]).sort(), text('[data-character-count]') === '캐릭터 ' + r.value.length + '개'];`,
     [true, { id: 'lila', name: '리라', builtin: true }, ['builtin', 'id', 'name'], true]);
   await check('editor: save and apply answer not_implemented', editor, `const rs = await Promise.all([editorApi.save(), editorApi.apply()]); return rs.map((r) => r.ok === false && r.error.code);`, Array(2).fill('not_implemented'));
 
   // Placement and undo (#58), with two synthetic parts put in over the test hooks.
-  await check('editor: test hooks are on under PETNUDGE_EDITOR_TEST', editor, `return [new URLSearchParams(location.search).get('test'), typeof window.__editorTest, Object.keys(window.__editorTest).sort()];`, ['1', 'object', ['importBytes', 'importSheet', 'openSheet', 'pixel', 'reset', 'setPart', 'state', 'underlayPixel']]);
+  await check('editor: test hooks are on under PETNUDGE_EDITOR_TEST', editor, `return [new URLSearchParams(location.search).get('test'), typeof window.__editorTest, Object.keys(window.__editorTest).sort()];`, ['1', 'object', ['importBytes', 'importSheet', 'motion', 'openSheet', 'pixel', 'reset', 'selectClip', 'selectFrame', 'setPart', 'state', 'underlayPixel']]);
   await editor.run(PLACE_HELPERS);
   await check('placement: two parts get drawn rows, front-most on top, with thumbnails', editor, `await twoParts(); return [st().drawn, st().selected, rows(), [row('body').dataset.empty, row('head').dataset.empty], thumb('head'), thumb('body'), ['head', 'body'].map((id) => row(id).querySelector('.part-label').textContent.trim()), text('[data-requirements]')];`,
     [['body', 'head'], 'head', ['head', 'body'], ['false', 'false'], [28, 28, true], [36, 60, true], ['머리', '몸'], '필수 몸 ✓ 발 없음 (선택) 머리 ✓']);
@@ -449,7 +449,7 @@ try {
   await check('sheet: one row per action, the empty cell left out, 120ms frames with touch boxes from the outline', editor, `__editorTest.reset(); await wait(30); const r = await __editorTest.importSheet(await sheetBytes(), GRID, ROWS, 'right'); await wait(80); const c = st().clips;
     return [r, Object.keys(c).sort(), ['idle', 'walk', 'patted', 'sleep'].map((n) => c[n].frames), c.walk.ms, c.idle.loopFrom, c.idle.hit[0], c.walk.hit.length, c.walk.facing, c.idle.facing, st().canvas, text('[data-notice]')];`,
     ['ok', ['idle', 'patted', 'sleep', 'walk'], [2, 4, 2, 2], [120, 120, 120, 120], 0, HIT, 4, 'right', null, { w: 96, h: 112 }, 'sheet.png에서 동작 4개(프레임 10장)를 넣었어요']);
-  await check('preview: with the sheet in, 쓰다듬기 shows its own frames, not the idle ones', editor, `await wait(400); const idle = [previewHas('#4080ff'), previewHas('#ff8040')]; await previewState('patted'); const patted = [previewHas('#4080ff'), previewHas('#ff8040')]; await previewState('idle'); return [idle, patted];`,
+  await check('preview: with the sheet in, 쓰다듬기 (chosen in the 동작 tab) shows its own frames, not the idle ones', editor, `await wait(400); const idle = [previewHas('#4080ff'), previewHas('#ff8040')]; __editorTest.selectClip('patted'); await wait(100); const patted = [previewHas('#4080ff'), previewHas('#ff8040')]; __editorTest.selectClip('idle'); await wait(100); return [idle, patted];`,
     [[true, false], [false, true]]);
   await check('sheet: one undo takes all four clips away, redo brings them back', editor, `undoButton().click(); await wait(80); const undone = [Object.keys(st().clips), st().canUndo]; $('[data-history=redo]').click(); await wait(80); return [undone, Object.keys(st().clips).length];`,
     [[[], false], 4]);
@@ -482,6 +482,61 @@ try {
     const marks = $$('[data-sheet-row]').map((r) => r.querySelector('[data-replaces]') ? 1 : 0); $('[data-sheet-dialog] [data-dialog-cancel]').click(); await wait(80);
     return [done, marks, $('[data-sheet-dialog]').open, Object.keys(st().clips).sort()];`,
     [[false, ['idle', 'walk'], 'right', 4, true], [1, 0, 0, 0], false, ['idle', 'walk']]);
+
+  // The 동작 tab (#26): the actions, playing and stepping frames, the onion skin, the timeline.
+  await check('sheet dialog: a row with an action plays its cells beside it; walk plays as it walks left', editor, `await __editorTest.openSheet(await sheetBytes()); await wait(100); setInput('[data-grid=cellW]', 72); setInput('[data-grid=cellH]', 72); await wait(250);
+    const none = $$('[data-row-preview]').length; setAction(0, 'idle'); setAction(1, 'walk'); await wait(150); const p = $('[data-row-preview="0"]'); const d = p.getContext('2d').getImageData(48, 90, 1, 1).data;
+    const walk = getComputedStyle($('[data-row-preview="1"]')).transform; $('[data-facing=right]').click(); await wait(50); const mirrored = getComputedStyle($('[data-row-preview="1"]')).transform; $('[data-sheet-dialog] [data-dialog-cancel]').click(); await wait(50);
+    return [none, $$('[data-row-preview]').length, [p.width, p.height], [...d].join(','), walk, mirrored];`,
+    [0, 0, [96, 112], '64,128,255,255', 'none', 'matrix(-1, 0, 0, 1, 0, 0)']);
+  await check('motion: the 동작 tab lists the actions with frames, and no frames for a sheet-only character', editor, `__editorTest.reset(); await wait(30); await __editorTest.importSheet(await sheetBytes(), GRID, ROWS); $('[data-editor-tab=motion]').click(); await wait(200);
+    return [$$('[data-pane]').map((e) => e.dataset.pane), $$('[data-clip]').map((b) => b.textContent.trim().replace(/\\s+/g, ' ')), __editorTest.motion(), $('[data-frame-canvas]').dataset.zoom > 0, $$('[data-timeline-frame]').length];`,
+    [['clips', 'frames', 'preview'], ['대기 프레임 2장', '걷기 프레임 4장', '쓰다듬기 프레임 2장', '삐짐 프레임 없음', '콕 프레임 없음', '끌림 프레임 없음', '잠 프레임 2장', '축하 프레임 없음'], { clip: 'idle', frame: 0, playing: false, onion: [] }, true, 2]);
+  await check('motion: pressing the head in the preview plays 쓰다듬기, as on the pet', editor, `await wait(500); const c = $('[data-preview-canvas]'); const r = c.getBoundingClientRect(); const scale = c.width / (96 + 12);
+    window.__press = [r.left + (6 + 48) * scale, r.top + (6 + 70) * scale]; return [previewHas('#4080ff'), previewHas('#ff8040')];`, [true, false]);
+  {
+    const [x, y] = await editor.run(`return window.__press;`);
+    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await editor.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+  }
+  await check('motion: (the press) the preview plays 쓰다듬기 for a while', editor, `await wait(150); return [previewHas('#ff8040'), previewHas('#4080ff')];`, [true, false]);
+  await check('motion: 쓰다듬기 chosen, Space plays (the frame changes), Space stops', editor, `$('[data-clip=patted]').click(); await wait(80); key(' '); const seen = new Set(); for (let i = 0; i < 12; i++) { seen.add(__editorTest.motion().frame); await wait(40); }
+    const playing = __editorTest.motion(); key(' '); await wait(30); return [playing.clip, playing.playing, playing.onion, seen.size, __editorTest.motion().playing, $('[data-play]').getAttribute('aria-pressed')];`,
+    ['patted', true, [], 2, false, 'false']);
+  await check('motion: . steps a frame forward with the frame before under it (onion), , steps back', editor, `__editorTest.selectFrame(0); await wait(30); key('.'); await wait(50); const next = [__editorTest.motion(), $('[data-frame-canvas]').dataset.onion, $('[data-frame-canvas]').dataset.frame]; key(','); await wait(30); return [next, __editorTest.motion().frame, __editorTest.motion().onion];`,
+    [[{ clip: 'patted', frame: 1, playing: false, onion: [0] }, '0', '1'], 0, []]);
+  await check('motion: the keys do nothing in a text field, nor on another tab', editor, `const input = $('[data-frame-ms="0"]'); input.focus(); input.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })); await wait(30); const inField = __editorTest.motion().playing; input.blur();
+    $('[data-editor-tab=parts]').click(); await wait(100); key('.'); await wait(30); const other = __editorTest.motion().frame; $('[data-editor-tab=motion]').click(); await wait(150); return [inField, other];`, [false, 0]);
+  await check('motion: the onion skin shows up to 3 frames each way, the next ones when asked', editor, `$('[data-frame-duplicate]').click(); await wait(30); $('[data-frame-duplicate]').click(); await wait(30); __editorTest.selectFrame(2); await wait(30); const one = __editorTest.motion().onion;
+    $('[data-onion-count="2"]').click(); $('[data-onion-next]').click(); await wait(30); const two = __editorTest.motion().onion; $('[data-onion-on]').click(); await wait(30); const off = __editorTest.motion().onion;
+    $('[data-onion-on]').click(); $('[data-onion-count="1"]').click(); $('[data-onion-next]').click(); await wait(30); return [st().clips.patted.frames, one, two, off];`,
+    [4, [1], [1, 0, 3], []]);
+  if (process.env.EDITOR_CHECK_MOTION_SHOT) {
+    await editor.run(`__editorTest.selectFrame(2); $('[data-onion-count="2"]').click(); $('[data-onion-next]').click(); await wait(400); return true;`);
+    const { data } = await editor.send('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(process.env.EDITOR_CHECK_MOTION_SHOT, Buffer.from(data, 'base64'));
+    console.log(`  screenshot: ${process.env.EDITOR_CHECK_MOTION_SHOT}`);
+    await editor.run(`$('[data-onion-count="1"]').click(); $('[data-onion-next]').click(); await wait(30); return true;`);
+  }
+  await check('motion: a frame taken out on the timeline comes back with undo', editor, `__editorTest.selectFrame(1); await wait(30); $('[data-frame-remove]').click(); await wait(80); const removed = [st().clips.patted.frames, $$('[data-timeline-frame]').length]; undoButton().click(); await wait(80); return [removed, st().clips.patted.frames, $$('[data-timeline-frame]').length];`,
+    [[3, 3], 4, 4]);
+  await check('motion: frame times one by one and all at once, with the total', editor, `const set = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
+    set($('[data-frame-ms="0"]'), '200'); await wait(30); set($('[data-frame-ms="1"]'), '9'); await wait(50); const each = [st().clips.patted.ms, $('[data-frame-ms="1"]').value, text('[data-total]')]; set($('[data-ms-all]'), '100'); await wait(50);
+    return [each, st().clips.patted.ms, text('[data-total]')];`,
+    [[[200, 20, 120, 120], '20', '전체 460ms'], [100, 100, 100, 100], '전체 400ms']);
+  await check('motion: dragging a frame moves it, dragging the 반복 mark splits start from loop; each one step', editor, `const set = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }; set($('[data-frame-ms="0"]'), '50'); await wait(50);
+    const cell = (i) => $('[data-timeline-frame="' + i + '"]'); const fire = (el, type, x, y) => el.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 21, isPrimary: true, bubbles: true, cancelable: true }));
+    const a = cell(0).getBoundingClientRect(); const b = cell(3).getBoundingClientRect(); fire(cell(0).querySelector('canvas'), 'pointerdown', a.left + 10, a.top + 20); fire(cell(0), 'pointermove', b.right - 5, b.top + 20); fire(cell(0), 'pointerup', b.right - 5, b.top + 20); await wait(50);
+    const moved = [st().clips.patted.ms, __editorTest.motion().frame];
+    const m = $('[data-loop-mark]').getBoundingClientRect(); const to = cell(2).getBoundingClientRect(); fire($('[data-loop-mark]'), 'pointerdown', m.left + 2, m.top + 10); fire($('[data-timeline-frames]'), 'pointermove', to.left + 1, to.top + 10); fire($('[data-timeline-frames]'), 'pointerup', to.left + 1, to.top + 10); await wait(50);
+    const looped = [st().clips.patted.loopFrom, text('[data-total]'), $$('[data-timeline-frame]').findIndex((e) => e.querySelector('[data-loop-mark]'))];
+    undoButton().click(); await wait(50); const undone = st().clips.patted.loopFrom; undoButton().click(); await wait(50); return [moved, looped, undone, st().clips.patted.ms];`,
+    [[[100, 100, 100, 50], 3], [2, '전체 350ms · 처음 200ms 한 번, 반복 150ms', 2], 0, [50, 100, 100, 100]]);
+  await check('motion: 템플릿으로 되돌리기 takes the frames out (프레임 없음), undo puts them back', editor, `$('[data-clip-reset]').click(); await wait(80); const reset = [st().clips.patted, text('[data-clip=patted] [data-clip-kind]'), $$('[data-timeline-frame]').length, $('[data-clip-reset]').disabled, text('[data-clip-hint]').length > 0];
+    undoButton().click(); await wait(80); return [reset, st().clips.patted.frames, text('[data-clip=patted] [data-clip-kind]')];`,
+    [[undefined, '프레임 없음', 0, true, true], 4, '프레임 4장']);
+  await check('motion: walk previews either way; a character with parts shows 템플릿 for actions without frames', editor, `$('[data-clip=walk]').click(); await wait(50); const ways = $$('[data-walk-way]').map((b) => b.dataset.walkWay + ':' + b.getAttribute('aria-checked'));
+    __editorTest.setPart('body', rgba(30, 40, 66, 100, [255, 0, 0])); await wait(50); const kind = text('[data-clip=pouty] [data-clip-kind]'); $('[data-clip=idle]').click(); $('[data-editor-tab=parts]').click(); await wait(150); return [ways, kind];`,
+    [['L:true', 'R:false'], '템플릿']);
 
   await check('character: 다른 캐릭터에서 가져오기 lists lila\'s parts (converted) and what is dropped', editor, `__editorTest.reset(); await wait(30); $('[data-import=character]').click(); await wait(100); const s = $('[data-character-select]'); s.value = 'lila'; s.dispatchEvent(new Event('change', { bubbles: true })); await wait(50);
     for (let i = 0; i < 50 && ($('[data-loading]') || !$('[data-parts]')); i++) await wait(100);

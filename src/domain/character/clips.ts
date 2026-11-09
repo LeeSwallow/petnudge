@@ -112,3 +112,23 @@ export const setFrameMs = (clip: Clip, i: number | 'all', ms: number): Clip => {
 
 // The first frame of the looping part, kept on a frame.
 export const setLoopFrom = (clip: Clip, i: number): Clip => ({ ...clip, loopFrom: clip.frames.length ? onFrame(Math.round(i), clip.frames.length) : 0 });
+
+// The frame showing `elapsedMs` into the clip, as the pet's timeline plays a
+// state (src/renderer/character/timeline.ts): the start once, then the loop.
+export const frameAt = (clip: Clip, elapsedMs: number): number => {
+  const { frames } = clip;
+  if (!frames.length) return 0;
+  const loopFrom = onFrame(clip.loopFrom, frames.length);
+  let t = Math.max(0, elapsedMs);
+  for (let i = 0; i < loopFrom; i++) {
+    if (t < frames[i].ms) return i;
+    t -= frames[i].ms;
+  }
+  const loop = frames.slice(loopFrom).reduce((sum, f) => sum + f.ms, 0);
+  if (loop > 0) t %= loop;
+  for (let i = loopFrom; i < frames.length; i++) {
+    if (t < frames[i].ms) return i;
+    t -= frames[i].ms;
+  }
+  return loopFrom;
+};

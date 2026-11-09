@@ -1,8 +1,10 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { CLIP_LABELS, CLIP_NAMES, type ClipName } from '../../domain/character/clips';
-  import { cellCount, gridFromCounts, sliceSheet, type SheetGrid } from '../../domain/character/sheet';
+  import { CLIP_LABELS, CLIP_NAMES, DEFAULT_MS, frameAt, type Clip, type ClipName } from '../../domain/character/clips';
+  import { resizeCanvas } from '../../domain/character/placement';
+  import { cellCount, gridFromCounts, groundOf, placeOnCanvas, sliceSheet, type SheetGrid } from '../../domain/character/sheet';
   import { Button } from '../components';
+  import { imageOf } from './canvas';
   import { editor } from './draft.svelte';
   import { bringInSheet, imports, sheetCanvas, sheetCellIn, sheetCellKey, sheetRows } from './imports.svelte';
 
@@ -14,6 +16,9 @@
   // (said before), too big for the limits is refused. One undo step.
   // The sheet is cut a moment after typing stops, and not at all while the
   // grid is too fine (a 4096px sheet in 1px cells is 16M cells).
+  // A row with an action plays its cells beside it (미리 재생), each placed on
+  // the canvas as the import will place it, 120ms a frame; walk plays as it
+  // walks left (the pictures mirrored when they look right). Only while open.
 
   const VIEW = { w: 560, h: 320, maxZoom: 8 };
   const CUT = { minSide: 8, maxCells: 1024, waitMs: 150 };
@@ -147,6 +152,47 @@
       error = e instanceof Error ? e.message : String(e);
     }
   };
+  // 미리 재생: each row's cells that go in, placed as importSheetRows will
+  // (the canvas grown first, standing on its ground), as a clip.
+  const target = $derived.by(() => {
+    if (!fit || !('canvas' in fit)) return null;
+    const { w, h } = fit.canvas;
+    const draft = w === editor.draft.canvas.w && h === editor.draft.canvas.h ? editor.draft : resizeCanvas(editor.draft, w, h).draft;
+    return { canvas: fit.canvas, ground: groundOf(draft) };
+  });
+  const rowClips = $derived.by(() => {
+    const out: Record<number, Clip> = {};
+    if (!target) return out;
+    for (const cell of cells) {
+      if (!actions[cell.row] || !sheetCellIn(cell, flipped)) continue;
+      const clip = (out[cell.row] ??= { frames: [], loopFrom: 0 });
+      clip.frames.push({ pixels: placeOnCanvas(cell.pixels, target.canvas, target.ground), ms: DEFAULT_MS, hit: {} });
+    }
+    return out;
+  });
+  const players: Record<number, HTMLCanvasElement> = {};
+  $effect(() => {
+    const clips = rowClips;
+    if (!sheet || !Object.keys(clips).length) return;
+    const shown: Record<number, number> = {};
+    const began = performance.now();
+    let raf = 0;
+    const tick = (now: number) => {
+      for (const [row, clip] of Object.entries(clips)) {
+        const canvas = players[Number(row)];
+        const i = frameAt(clip, now - began);
+        if (!canvas || shown[Number(row)] === i) continue;
+        const px = clip.frames[i].pixels;
+        [canvas.width, canvas.height] = [px.w, px.h];
+        canvas.getContext('2d')!.putImageData(imageOf(px), 0, 0);
+        shown[Number(row)] = i;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  });
+
   const grows = $derived(fit && 'canvas' in fit && (fit.canvas.w !== editor.draft.canvas.w || fit.canvas.h !== editor.draft.canvas.h) ? fit.canvas : null);
 </script>
 
@@ -181,6 +227,15 @@
       {#each { length: rowCount } as _, row (row)}
         <li data-sheet-row={row}>
           <span class="row-name">{row + 1}줄 <small>{framesIn(row)}칸</small></span>
+          {#if rowClips[row]}
+            <canvas
+              class="player"
+              bind:this={players[row]}
+              data-row-preview={row}
+              class:mirrored={actions[row] === 'walk' && facing === 'right'}
+              title={actions[row] === 'walk' ? '왼쪽으로 걷는 모습' : '미리 재생'}
+            ></canvas>
+          {/if}
           <select value={actions[row] ?? ''} data-row-action onchange={(e) => (actions = { ...actions, [row]: e.currentTarget.value as ClipName | '' })}>
             <option value="">없음</option>
             {#each CLIP_NAMES as name (name)}
@@ -243,6 +298,8 @@
     border: var(--stroke-frame) solid var(--color-shadow);
   }
   canvas { display: block; image-rendering: pixelated; cursor: pointer; }
+  .player { height: 40px; width: auto; cursor: default; background: repeating-conic-gradient(#3a2f4f 0% 25%, #2f2642 0% 50%) 0 0 / 8px 8px; border: 1px solid var(--color-shadow); }
+  .player.mirrored { transform: scaleX(-1); }
   .rows { list-style: none; margin: 0; padding: 0 var(--space-2); display: grid; gap: var(--space-1); max-height: 160px; overflow-y: auto; }
   .rows li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
   .row-name { min-width: 64px; font: var(--type-small) var(--font-small); }

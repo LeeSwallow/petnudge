@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoHit, clipFromCells, clipProblems, DEFAULT_MS, duplicateFrame, moveFrame, removeFrame, setFrameMs, setLoopFrom, type Clip, type ClipFrame } from './clips';
+import { autoHit, clipFromCells, clipProblems, DEFAULT_MS, duplicateFrame, frameAt, moveFrame, removeFrame, setFrameMs, setLoopFrom, type Clip, type ClipFrame } from './clips';
 import { blank, hexToPixel, type Pixels } from './pixels';
 
 const rectOn = (w: number, h: number, [x0, y0, x1, y1]: [number, number, number, number]): Pixels => {
@@ -124,5 +124,23 @@ describe('clip editing', () => {
     const walk = { ...clip(2), facing: 'left' as const };
     expect(duplicateFrame(walk, 0).facing).toBe('left');
     expect(removeFrame(walk, 0).facing).toBe('left');
+  });
+});
+
+describe('frameAt', () => {
+  const clip = (ms: number[], loopFrom: number): Clip => ({ frames: ms.map((t) => ({ pixels: blank(1, 1), ms: t, hit: {} })), loopFrom });
+
+  it('plays the start once, then repeats the loop', () => {
+    const c = clip([100, 100, 100], 1);
+    expect([0, 150, 250, 350].map((t) => frameAt(c, t))).toEqual([0, 1, 2, 1]);
+  });
+
+  it('repeats the whole clip when it all loops, and starts at 0 before time 0', () => {
+    const c = clip([100, 50], 0);
+    expect([-10, 99, 100, 149, 150, 260].map((t) => frameAt(c, t))).toEqual([0, 0, 1, 1, 0, 1]);
+  });
+
+  it('answers 0 for a clip without frames', () => {
+    expect(frameAt(clip([], 0), 500)).toBe(0);
   });
 });
