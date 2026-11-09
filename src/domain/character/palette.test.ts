@@ -11,6 +11,14 @@ const pic = (...colors: (string | number)[]): Pixels => {
   return px;
 };
 
+describe('hexToPixel and pixelToHex', () => {
+  it('are inverses, with and without alpha', () => {
+    for (const p of [hexToPixel('#123456'), 0xff0000ff, ((128 << 24) | 0xff) >>> 0, ((1 << 24) | 0x336699) >>> 0]) expect(hexToPixel(pixelToHex(p))).toBe(p);
+    expect(hexToPixel('#ff000080')).toBe(((0x80 << 24) | 0xff) >>> 0);
+    expect(hexToPixel('#ff0000')).toBe(0xff0000ff);
+  });
+});
+
 describe('colorsOf', () => {
   it('lists the most used first and leaves transparent out', () => {
     expect(colorsOf([pic('#ff0000', '#0000ff', 0, '#ff0000', '#ff0000')])).toEqual(['#ff0000', '#0000ff']);

@@ -7,9 +7,11 @@ export const blank = (w: number, h: number): Pixels => ({ w, h, data: new Uint32
 
 const opaque = (p: number) => p >>> 24 !== 0;
 
+// '#rrggbb' (opaque) or '#rrggbbaa'.
 export const hexToPixel = (hex: string) => {
-  const n = parseInt(hex.slice(1), 16);
-  return ((0xff << 24) | ((n & 0xff) << 16) | (n & 0xff00) | ((n >> 16) & 0xff)) >>> 0;
+  const n = parseInt(hex.slice(1, 7), 16);
+  const a = hex.length >= 9 ? parseInt(hex.slice(7, 9), 16) : 0xff;
+  return ((a << 24) | ((n & 0xff) << 16) | (n & 0xff00) | ((n >> 16) & 0xff)) >>> 0;
 };
 
 // The inverse: '#rrggbb', or '#rrggbbaa' when the pixel is not fully opaque.
