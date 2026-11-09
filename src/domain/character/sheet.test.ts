@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { blank, hexToPixel, type Pixels } from './pixels';
-import { gridFromCounts, groundOf, placeOnCanvas, sliceSheet, suggestCanvas } from './sheet';
+import { cellCount, gridFromCounts, groundOf, placeOnCanvas, sliceSheet, suggestCanvas } from './sheet';
 import type { CharacterDraft } from './parts';
 
 const RED = hexToPixel('#ff0000');
@@ -51,6 +51,19 @@ describe('sliceSheet', () => {
     sheet.data[1] = RED;
     const cells = sliceSheet(sheet, gridFromCounts(sheet, 2, 1));
     expect(cells.map((c) => c.empty)).toEqual([false, true]);
+  });
+});
+
+describe('cellCount', () => {
+  it('counts the cells sliceSheet would cut, without cutting', () => {
+    const sheet = blank(100, 50);
+    for (const grid of [
+      { cellW: 10, cellH: 10, x0: 0, y0: 0, gapX: 0, gapY: 0 },
+      { cellW: 30, cellH: 20, x0: 5, y0: 3, gapX: 2, gapY: 4 },
+      { cellW: 1, cellH: 1, x0: 0, y0: 0, gapX: 0, gapY: 0 },
+      { cellW: 200, cellH: 10, x0: 0, y0: 0, gapX: 0, gapY: 0 },
+      { cellW: 10, cellH: 10, x0: 95, y0: 0, gapX: 0, gapY: 0 }
+    ]) expect(cellCount(sheet, grid)).toBe(sliceSheet(sheet, grid).length);
   });
 });
 

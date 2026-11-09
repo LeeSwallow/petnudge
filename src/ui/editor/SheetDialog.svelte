@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { CLIP_LABELS, CLIP_NAMES, type ClipName } from '../../domain/character/clips';
-  import { gridFromCounts, sliceSheet, type SheetGrid } from '../../domain/character/sheet';
+  import { cellCount, gridFromCounts, sliceSheet, type SheetGrid } from '../../domain/character/sheet';
   import { Button } from '../components';
   import { editor } from './draft.svelte';
   import { bringInSheet, imports, sheetCanvas, sheetCellIn, sheetCellKey, sheetRows } from './imports.svelte';
@@ -12,8 +12,11 @@
   // action's frames. Empty cells are dimmed and left out; a click on a cell
   // puts it in or takes it out. Cells bigger than the canvas grow it first
   // (said before), too big for the limits is refused. One undo step.
+  // The sheet is cut a moment after typing stops, and not at all while the
+  // grid is too fine (a 4096px sheet in 1px cells is 16M cells).
 
   const VIEW = { w: 560, h: 320, maxZoom: 8 };
+  const CUT = { minSide: 8, maxCells: 1024, waitMs: 150 };
 
   let dialog = $state<HTMLDialogElement>();
   let view = $state<HTMLCanvasElement>();
@@ -65,15 +68,27 @@
     if (mode === 'counts') return gridFromCounts(sheet.pixels, atLeast(cols, 1), atLeast(rows, 1), margin);
     return { cellW: atLeast(cellW, 1), cellH: atLeast(cellH, 1), ...margin };
   });
-  const cells = $derived(sheet ? sliceSheet(sheet.pixels, grid) : []);
+  const tooFine = $derived(grid.cellW < CUT.minSide || grid.cellH < CUT.minSide || (sheet ? cellCount(sheet.pixels, grid) > CUT.maxCells : false));
+  // The grid the cells are cut on: `grid` once typing has stopped, none while it is too fine.
+  let cut = $state.raw<SheetGrid | null>(null);
+  $effect(() => {
+    const next = tooFine ? null : grid;
+    if (!next) {
+      cut = null;
+      return;
+    }
+    const timer = setTimeout(() => (cut = next), CUT.waitMs);
+    return () => clearTimeout(timer);
+  });
+  const cells = $derived(sheet && cut ? sliceSheet(sheet.pixels, cut) : []);
   const rowCount = $derived(cells.length ? cells[cells.length - 1].row + 1 : 0);
-  const fit = $derived(sheet ? sheetCanvas(grid) : null);
+  const fit = $derived(sheet && cut ? sheetCanvas(cut) : null);
   const chosen = $derived(sheetRows(cells, actions, facing, flipped));
   const zoom = $derived(sheet ? Math.max(1, Math.min(VIEW.maxZoom, Math.floor(Math.min(VIEW.w / sheet.pixels.w, VIEW.h / sheet.pixels.h)))) : 1);
 
   // Another grid makes other cells: the clicks on the old ones are forgotten.
   $effect(() => {
-    void grid;
+    void cut;
     flipped = new Set();
   });
 
@@ -87,28 +102,32 @@
     ctx.clearRect(0, 0, w * zoom, h * zoom);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(source, 0, 0, w * zoom, h * zoom);
+    const g = cut;
+    if (!g) return;
     for (const cell of cells) {
-      const x = (grid.x0 + cell.col * (grid.cellW + grid.gapX)) * zoom;
-      const y = (grid.y0 + cell.row * (grid.cellH + grid.gapY)) * zoom;
+      const x = (g.x0 + cell.col * (g.cellW + g.gapX)) * zoom;
+      const y = (g.y0 + cell.row * (g.cellH + g.gapY)) * zoom;
       if (!sheetCellIn(cell, flipped)) {
         ctx.fillStyle = 'rgba(20, 16, 28, 0.6)';
-        ctx.fillRect(x, y, grid.cellW * zoom, grid.cellH * zoom);
+        ctx.fillRect(x, y, g.cellW * zoom, g.cellH * zoom);
       }
       ctx.strokeStyle = actions[cell.row] ? '#ffd166' : 'rgba(255, 255, 255, 0.55)';
       ctx.lineWidth = 1;
-      ctx.strokeRect(x + 0.5, y + 0.5, grid.cellW * zoom - 1, grid.cellH * zoom - 1);
+      ctx.strokeRect(x + 0.5, y + 0.5, g.cellW * zoom - 1, g.cellH * zoom - 1);
     }
   });
 
   // A click on a cell puts it in or takes it out.
   const toggleAt = (e: MouseEvent) => {
+    const g = cut;
+    if (!g) return;
     const rect = view!.getBoundingClientRect();
     const sx = (e.clientX - rect.left) / zoom;
     const sy = (e.clientY - rect.top) / zoom;
     const cell = cells.find((c) => {
-      const x = grid.x0 + c.col * (grid.cellW + grid.gapX);
-      const y = grid.y0 + c.row * (grid.cellH + grid.gapY);
-      return sx >= x && sx < x + grid.cellW && sy >= y && sy < y + grid.cellH;
+      const x = g.x0 + c.col * (g.cellW + g.gapX);
+      const y = g.y0 + c.row * (g.cellH + g.gapY);
+      return sx >= x && sx < x + g.cellW && sy >= y && sy < y + g.cellH;
     });
     if (!cell) return;
     const next = new Set(flipped);
@@ -121,9 +140,9 @@
     imports.sheet = null;
   };
   const ok = () => {
-    if (!sheet) return;
+    if (!sheet || !cut) return;
     try {
-      bringInSheet(sheet.name, grid, chosen);
+      bringInSheet(sheet.name, cut, chosen);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     }
@@ -179,7 +198,9 @@
       {/each}
     </ol>
 
-    {#if fit && 'error' in fit}
+    {#if tooFine}
+      <p class="lead error" data-sheet-fine>칸이 너무 작아요 (최소 {CUT.minSide}px, {CUT.maxCells}칸까지)</p>
+    {:else if fit && 'error' in fit}
       <p class="lead error" data-sheet-error>{fit.error}</p>
     {:else if grows}
       <p class="lead" data-sheet-grow>캔버스를 {grows.w}×{grows.h}로 키울게요</p>
@@ -188,7 +209,7 @@
 
     <div class="buttons">
       <Button variant="ghost" data-dialog-cancel onclick={cancel}>취소</Button>
-      <Button variant="primary" data-dialog-ok disabled={!fit || 'error' in fit || !chosen.length} onclick={ok}>불러오기</Button>
+      <Button variant="primary" data-dialog-ok disabled={cut !== grid || !fit || 'error' in fit || !chosen.length} onclick={ok}>불러오기</Button>
     </div>
   {/if}
 </dialog>

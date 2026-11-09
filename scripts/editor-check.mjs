@@ -447,20 +447,27 @@ try {
     __editorTest.reset(); await wait(30); const refused = await __editorTest.importSheet(await sheetBytes(170, [0, 0, 10, 10]), { ...GRID, cellW: 170, cellH: 170 }, { 0: 'idle' });
     return [g, refused, st().clips, st().canvas];`,
     [['ok', { w: 120, h: 120 }, 2, true], '칸이 170×170예요. 캔버스는 160×192까지라 담을 수 없어요', {}, { w: 96, h: 112 }]);
+  await check('sheet: shrinking the canvas over frame art asks first, naming the action', editor, `__editorTest.reset(); await wait(30); await __editorTest.importSheet(await sheetBytes(120, [20, 20, 80, 90]), { ...GRID, cellW: 120, cellH: 120 }, { 0: 'idle' }); await wait(50);
+    setInput('[data-canvas-w]', '48'); setInput('[data-canvas-h]', '48'); await wait(30); $('[data-canvas-apply]').click(); await wait(80); const asked = text('[data-resize-confirm] span'); $('[data-resize-cancel]').click(); await wait(50);
+    return [/^48×48로 줄이면 잘려요: 대기 동작 \\d+픽셀$/.test(asked), st().canvas];`,
+    [true, { w: 120, h: 120 }]);
   await check('sheet dialog: opens on the sheet, cut on the grid typed in; empty cells are left out', editor, `__editorTest.reset(); await wait(30); await __editorTest.openSheet(await sheetBytes()); await wait(100);
-    const open = [$('[data-sheet-dialog]').open, text('#sheet-dialog-title')]; setInput('[data-grid=cellW]', 72); setInput('[data-grid=cellH]', 72); await wait(80);
+    const open = [$('[data-sheet-dialog]').open, text('#sheet-dialog-title')]; setInput('[data-grid=cellW]', 72); setInput('[data-grid=cellH]', 72); await wait(250);
     const v = $('[data-sheet-view]'); return [open, $$('[data-sheet-row]').length, rowCells(), v.width / Number(v.dataset.zoom), $('[data-dialog-ok]').disabled];`,
     [[true, '시트 불러오기 sheet.png · 360×288'], 4, ['2칸', '4칸', '2칸', '2칸'], 360, true]);
   await check('sheet dialog: a click puts an empty cell in and a drawn one out; walk asks which way it looks', editor, `sheetCell(2, 1); await wait(50); const added = rowCells()[1]; sheetCell(2, 1); sheetCell(0, 0); await wait(50); const taken = rowCells(); sheetCell(0, 0); await wait(30);
     setAction(0, 'idle'); setAction(1, 'walk'); await wait(50); const walk = [$$('[data-facing]').map((b) => b.textContent.trim()), $('[data-facing=left]').getAttribute('aria-checked'), $$('[data-replaces]').length, $('[data-dialog-ok]').disabled];
     return [added, taken, walk];`,
     ['5칸', ['1칸', '4칸', '2칸', '2칸'], [['왼쪽을 봄', '오른쪽을 봄'], 'true', 0, false]]);
-  await check('sheet dialog: cells too big say why and block 불러오기; a bigger canvas is said first', editor, `setInput('[data-grid=cellW]', 170); await wait(50); const refused = [text('[data-sheet-error]'), $('[data-dialog-ok]').disabled];
-    setInput('[data-grid=cellW]', 120); await wait(50); const grow = [text('[data-sheet-grow]'), $('[data-dialog-ok]').disabled]; setInput('[data-grid=cellW]', 72); await wait(50); return [refused, grow, $$('[data-sheet-grow]').length];`,
+  await check('sheet dialog: a grid too fine is not cut (under 8px, over 1024 cells): it says so and blocks 불러오기', editor, `const fine = async (w, h) => { setInput('[data-grid=cellW]', w); setInput('[data-grid=cellH]', h); await wait(30); return [text('[data-sheet-fine]'), $$('[data-sheet-row]').length, $('[data-dialog-ok]').disabled]; };
+    const tiny = await fine(4, 72); const many = await fine(8, 8); const typing = [await fine(1, 1), await fine(72, 72)]; await wait(250); return [tiny, many, typing, $$('[data-sheet-fine]').length, rowCells(), $('[data-dialog-ok]').disabled];`,
+    [['칸이 너무 작아요 (최소 8px, 1024칸까지)', 0, true], ['칸이 너무 작아요 (최소 8px, 1024칸까지)', 0, true], [['칸이 너무 작아요 (최소 8px, 1024칸까지)', 0, true], ['', 0, true]], 0, ['2칸', '4칸', '2칸', '2칸'], false]);
+  await check('sheet dialog: cells too big say why and block 불러오기; a bigger canvas is said first', editor, `setInput('[data-grid=cellW]', 170); await wait(250); const refused = [text('[data-sheet-error]'), $('[data-dialog-ok]').disabled];
+    setInput('[data-grid=cellW]', 120); await wait(250); const grow = [text('[data-sheet-grow]'), $('[data-dialog-ok]').disabled]; setInput('[data-grid=cellW]', 72); await wait(250); return [refused, grow, $$('[data-sheet-grow]').length];`,
     [['칸이 170×72예요. 캔버스는 160×192까지라 담을 수 없어요', true], ['캔버스를 120×112로 키울게요', false], 0]);
   await check('sheet dialog: 불러오기 brings the chosen rows in, one step; an action with a clip says 바꿔요 next time', editor, `$('[data-facing=right]').click(); await wait(30); $('[data-sheet-dialog] [data-dialog-ok]').click(); await wait(100);
     const done = [$('[data-sheet-dialog]').open, Object.keys(st().clips).sort(), st().clips.walk.facing, st().clips.walk.frames, st().canUndo];
-    await __editorTest.openSheet(await sheetBytes()); await wait(100); setInput('[data-grid=cellW]', 72); setInput('[data-grid=cellH]', 72); await wait(50); setAction(0, 'idle'); setAction(2, 'patted'); await wait(50);
+    await __editorTest.openSheet(await sheetBytes()); await wait(100); setInput('[data-grid=cellW]', 72); setInput('[data-grid=cellH]', 72); await wait(250); setAction(0, 'idle'); setAction(2, 'patted'); await wait(50);
     const marks = $$('[data-sheet-row]').map((r) => r.querySelector('[data-replaces]') ? 1 : 0); $('[data-sheet-dialog] [data-dialog-cancel]').click(); await wait(80);
     return [done, marks, $('[data-sheet-dialog]').open, Object.keys(st().clips).sort()];`,
     [[false, ['idle', 'walk'], 'right', 4, true], [1, 0, 0, 0], false, ['idle', 'walk']]);

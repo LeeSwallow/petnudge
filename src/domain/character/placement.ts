@@ -1,4 +1,4 @@
-import type { Clip } from './clips';
+import { CLIP_LABELS, type Clip, type ClipName } from './clips';
 import type { Box, Move } from './pack';
 import {
   ancestorsOf, clampCanvas, findPart, isPartId, isVariantName, MAX_DEPTH, partBox, picturesOf, restVariant, ROOT, subtreeOf, unionBox,
@@ -217,7 +217,7 @@ export type Lost = { id: string; label: string; pixels: number };
 // standing on the same ground: centred left-right, the bottom edge kept
 // (frame clips and their touch boxes too).
 // `lost`: the parts that lose drawn pixels outside the new canvas, and how
-// many, so the editor can ask first.
+// many, so the editor can ask first; then the frame clips (`clip:<name>`).
 export const resizeCanvas = (draft: CharacterDraft, w: number, h: number): { draft: CharacterDraft; lost: Lost[] } => {
   const canvas = clampCanvas(w, h);
   if (canvas.w === draft.canvas.w && canvas.h === draft.canvas.h) return { draft, lost: [] };
@@ -236,7 +236,13 @@ export const resizeCanvas = (draft: CharacterDraft, w: number, h: number): { dra
     if (gone) lost.push({ id: p.id, label: p.label, pixels: gone });
     return next;
   });
-  return { draft: { ...draft, canvas, parts, ...(draft.clips ? { clips: clipsOn(draft.clips, canvas, dx, dy) } : {}) }, lost };
+  const clips = draft.clips && clipsOn(draft.clips, canvas, dx, dy);
+  for (const [name, clip] of Object.entries(draft.clips ?? {})) {
+    const count = (c: Clip | undefined) => (c?.frames ?? []).reduce((n, f) => n + opaqueCount(f.pixels), 0);
+    const gone = count(clip) - count(clips?.[name as ClipName]);
+    if (gone) lost.push({ id: `clip:${name}`, label: `${CLIP_LABELS[name as ClipName]} 동작`, pixels: gone });
+  }
+  return { draft: { ...draft, canvas, parts, ...(clips ? { clips } : {}) }, lost };
 };
 
 // Frame clips moved like the parts; touch boxes are cut to the canvas, and a box left empty goes.

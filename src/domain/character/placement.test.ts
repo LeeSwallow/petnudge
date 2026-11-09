@@ -204,6 +204,14 @@ describe('canvas size', () => {
     expect(shrunk.hit).toEqual({ head: [[14, 40, 44, 60]] });
   });
 
+  it('says which frame clips lose pixels when it shrinks, all frames counted', () => {
+    const edge = rect(0, 100, 4, 112);
+    const frame = { pixels: edge, ms: 120, hit: {} };
+    const d: CharacterDraft = { ...setPixels(two(), 'leg.l', edge), clips: { walk: { frames: [frame, frame], loopFrom: 0 }, idle: { frames: [{ ...frame, pixels: rect(30, 40, 60, 90) }], loopFrom: 0 } } };
+    expect(resizeCanvas(d, 64, 112).lost).toEqual([{ id: 'leg.l', label: '왼다리', pixels: 48 }, { id: 'clip:walk', label: '걷기 동작', pixels: 96 }]);
+    expect(resizeCanvas(d, 112, 128).lost).toEqual([]);
+  });
+
   it('moves pivots with the pictures, kept inside', () => {
     const d = resizeCanvas(setPivot(two(), 'head', [90, 10]), 64, 112).draft;
     expect(findPart(d, 'head')!.pivot).toEqual([63, 10]);

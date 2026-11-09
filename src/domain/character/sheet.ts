@@ -22,6 +22,13 @@ export const gridFromCounts = (
   };
 };
 
+// How many cells sliceSheet would cut, without cutting them (a fine grid on a
+// big sheet is millions of cells).
+export const cellCount = (sheet: { w: number; h: number }, grid: SheetGrid): number => {
+  const along = (size: number, start: number, cell: number, gap: number) => (cell < 1 || start + cell > size ? 0 : Math.floor((size - start - cell) / (cell + gap)) + 1);
+  return along(sheet.w, grid.x0, grid.cellW, grid.gapX) * along(sheet.h, grid.y0, grid.cellH, grid.gapY);
+};
+
 // Row by row, col by col. A cell that does not fit whole in the sheet is dropped.
 export const sliceSheet = (sheet: Pixels, grid: SheetGrid): SheetCell[] => {
   const { cellW, cellH, x0, y0, gapX, gapY } = grid;
