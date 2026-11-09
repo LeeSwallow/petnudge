@@ -60,6 +60,31 @@ describe('standard pack @3', () => {
     expect(() => validatePack(pack)).toThrow(/unsupported format/);
   });
 
+  describe('pose hit boxes', () => {
+    const withHit = (hit: unknown) => {
+      const pack = JSON.parse(JSON.stringify(buildPack(filled('lila')).pack));
+      pack.cells['pose.idle.0'] = pack.cells[Object.keys(pack.cells)[0]];
+      pack.poses = { ...pack.poses, 'idle-0': { cell: 'pose.idle.0', whole: true, hit } };
+      return pack;
+    };
+    const frame = JSON.parse(JSON.stringify(buildPack(filled('lila')).pack)).frame as { w: number; h: number };
+
+    it('accepts pose hit boxes', () => {
+      expect(() => validatePack(withHit({ head: [[2, 0, 10, 4]] }))).not.toThrow();
+    });
+
+    it('rejects a hit box outside the frame', () => {
+      expect(() => validatePack(withHit({ head: [[0, 0, frame.w + 1, 4]] }))).toThrow(/pose "idle-0" hit "head"/);
+      expect(() => validatePack(withHit({ head: [[-1, 0, 4, 4]] }))).toThrow(/pose "idle-0" hit "head"/);
+      expect(() => validatePack(withHit({ head: [[0, 0, 4, frame.h + 1]] }))).toThrow(/pose "idle-0" hit "head"/);
+    });
+
+    it('rejects a non-integer or empty hit box', () => {
+      expect(() => validatePack(withHit({ head: [[0.5, 0, 4, 4]] }))).toThrow(/pose "idle-0" hit "head"/);
+      expect(() => validatePack(withHit({ head: [[4, 4, 4, 8]] }))).toThrow(/pose "idle-0" hit "head"/);
+    });
+  });
+
   it('accepts lines and persona per language, and plain ones (#77)', () => {
     const built = buildPack(filled('lila'));
     const pack = JSON.parse(JSON.stringify(built.pack));

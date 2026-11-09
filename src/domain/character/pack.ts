@@ -87,13 +87,19 @@ export type ActionDef = {
 // whole pose with outfit drawings allows only the combinations it has a
 // drawing for (outfits.ts), so every state shows the same clothes.
 export type PoseOutfit = { when: Record<string, string>; cell: string };
-export type PoseDef = string | { cell: string; whole?: boolean; wears?: Record<string, string>; outfits?: PoseOutfit[] };
+// hit: this pose's own click boxes by area name, for frames that are not the layered body.
+export type PoseDef = string | { cell: string; whole?: boolean; wears?: Record<string, string>; outfits?: PoseOutfit[]; hit?: Record<string, Box[]> };
 
 // The editor's part structure (#71), kept in a standard pack so the editor
 // can open it again: the body category and each part's label, parent, role
 // and pivot. The runtime does not read it (layers already follow their parents).
 export type EditorPartMeta = { id: string; label: string; parent: string; role?: string; pivot?: [number, number] };
-export type EditorMeta = { version: 1; body?: { kind: 'biped' | 'legless'; merged: boolean }; parts?: EditorPartMeta[] };
+export type EditorMeta = {
+  version: 1;
+  body?: { kind: 'biped' | 'legless'; merged: boolean };
+  parts?: EditorPartMeta[];
+  clips?: Record<string, { kind: 'frames'; facing?: 'left' | 'right' }>;
+};
 
 export type CharacterPack = {
   format: PackFormat;

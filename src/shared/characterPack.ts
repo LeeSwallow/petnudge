@@ -45,6 +45,10 @@ export const validatePack = (input: unknown): CharacterPack => {
     const cells = [poseCellOf(def)!, ...(typeof def === 'object' ? def.outfits ?? [] : []).map((outfit) => outfit.cell)];
     for (const cell of cells) if (!pack.cells[cell]) fail(`pose "${pose}" uses missing cell "${cell}"`);
     for (const [slot, id] of Object.entries(typeof def === 'object' ? def.wears ?? {} : {})) if (!pack.slots[slot]?.variants[id]) fail(`pose "${pose}" names unknown outfit "${slot}.${id}"`);
+    for (const [name, boxes] of Object.entries(typeof def === 'object' ? def.hit ?? {} : {})) {
+      const ok = Array.isArray(boxes) && boxes.every((b) => Array.isArray(b) && b.length === 4 && b.every(Number.isInteger) && b[0] >= 0 && b[0] < b[2] && b[2] <= pack.frame.w && b[1] >= 0 && b[1] < b[3] && b[3] <= pack.frame.h);
+      if (!ok) fail(`pose "${pose}" hit "${name}" has a box outside the frame or not whole pixels`);
+    }
   }
   for (const [head, source] of Object.entries(pack.mirror ?? {})) {
     if (!Object.keys(pack.cells).some((cell) => cell.endsWith(`@${source}`))) fail(`mirror "${head}" uses head "${source}" with no cells`);
