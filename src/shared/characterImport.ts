@@ -14,7 +14,9 @@ const frame = z.object({
 const editorMeta = z.object({
   version: z.literal(1),
   body: z.object({ kind: z.enum(['biped', 'legless']), merged: z.boolean() }).optional(),
-  parts: z.array(z.object({ id: name, label: z.string().max(40), parent: name, role: name.optional(), pivot: z.tuple([integer.min(0), integer.min(0)]).optional() })).max(64).optional()
+  parts: z.array(z.object({ id: name, label: z.string().max(40), parent: name, role: name.optional(), pivot: z.tuple([integer.min(0), integer.min(0)]).optional() })).max(64).optional(),
+  // Which states are frame clips (#26), read back with the poses they show.
+  clips: z.record(name, z.object({ kind: z.literal('frames'), facing: z.enum(['left', 'right']).optional() })).optional()
 });
 // Per-language data (#77): a plain value in the pack's `lang`, or one per
 // language code ({ ko, en, ja, … }).
@@ -31,7 +33,7 @@ const schema = z.object({
     ignore: z.array(name).max(16).optional()
   })).min(1).max(64),
   expressions: z.record(name, z.record(name, name)).optional(),
-  poses: z.record(name, z.union([name, z.object({ cell: name, whole: z.boolean().optional(), wears: z.record(name, name).optional(), outfits: z.array(z.object({ when: z.record(name, name), cell: name })).max(16).optional() })])).optional(),
+  poses: z.record(name, z.union([name, z.object({ cell: name, whole: z.boolean().optional(), hit: z.record(name, z.array(box)).optional(), wears: z.record(name, name).optional(), outfits: z.array(z.object({ when: z.record(name, name), cell: name })).max(16).optional() })])).optional(),
   mirror: z.record(name, name).optional(),
   regions: z.record(name, z.array(box).min(1).max(32)),
   states: z.record(name, z.object({

@@ -132,6 +132,14 @@ describe('standard pack @3', () => {
       expect(roundTrip({ ...d, clips }).poses!['walk-3']).toMatchObject({ cell: 'pose.walk.3', whole: true });
     });
 
+    it('an imported pack keeps the pose hit boxes and clip marks', () => {
+      const d = filled('lila');
+      const clips = { patted: clipOn(d, 2), walk: { ...clipOn(d, 2), facing: 'right' as const } };
+      const imported = roundTrip({ ...d, clips });
+      expect((imported.poses!['patted-1'] as { hit?: unknown }).hit).toEqual(clips.patted.frames[1].hit);
+      expect(imported.editor!.clips).toEqual({ walk: { kind: 'frames', facing: 'right' }, patted: { kind: 'frames' } });
+    });
+
     it('a sheet-only character passes both validators', () => {
       const d = filled('lila');
       const draft = { ...d, parts: [], clips: { idle: clipOn(d, 2) } };
