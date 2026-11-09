@@ -123,6 +123,11 @@ const PLACE_HELPERS = `
     __editorTest.setPart('head', rgba(34, 20, 62, 48, [0, 0, 255]));
     await wait(80);
   };
+  window.previewPixels = () => { const c = $('[data-preview-canvas]'); return c.getContext('2d').getImageData(0, 0, c.width, c.height).data; };
+  window.previewInk = () => { const d = previewPixels(); let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; };
+  // Whether the preview shows colour #rrggbb anywhere.
+  window.previewHas = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); const d = previewPixels(); for (let i = 0; i < d.length; i += 4) if (d[i] === r && d[i + 1] === g && d[i + 2] === b && d[i + 3] === 255) return true; return false; };
+  window.previewState = async (name) => { const el = $('[data-preview-state]'); el.value = name; el.dispatchEvent(new Event('change', { bubbles: true })); await wait(100); };
   window.st = () => __editorTest.state();
   window.box = (layer) => st().boxes[layer];
   window.zoom = () => Number($('[data-canvas]').dataset.zoom);
@@ -278,7 +283,7 @@ try {
   await check('editor: the canvas is 96×112 at 4×', editor, `const c = $('[data-canvas]'); return [c.width, c.height, c.dataset.zoom, c.clientWidth, c.clientHeight, getComputedStyle(c).imageRendering, text('#canvas-title'), $('[data-canvas-w]').value, $('[data-canvas-h]').value];`,
     [96, 112, '4', 384, 448, 'pixelated', '캔버스 96×112 · 4배', '96', '112']);
   await check('editor: the canvas shows a checkerboard', editor, `const ctx = $('[data-canvas]').getContext('2d'); const px = (x, y) => [...ctx.getImageData(x, y, 1, 1).data].join(','); return [px(0, 0) === px(8, 0), px(0, 0) !== px(4, 0), px(0, 0) !== px(0, 4), px(95, 111) !== '0,0,0,0'];`, [true, true, true, true]);
-  await check('editor: the preview is an empty frame for now', editor, `return [shown($('[data-preview-frame]')), $$('[data-preview-frame] canvas').length, text('[data-preview-frame]')];`, [true, 0, '부위를 넣으면 여기서 움직여요']);
+  await check('editor: the preview waits for parts, its state 대기', editor, `return [shown($('[data-preview-frame]')), shown($('[data-preview-canvas]')), text('[data-preview-frame]'), $('[data-preview-state]').value];`, [true, false, '부위를 넣으면 여기서 움직여요', 'idle']);
   await check('editor: 열기 / 저장 wait for a later issue, 새로 만들기 and 불러오기 are on', editor, `return [$$('.topbar [data-action]').map((b) => b.textContent.trim() + (b.disabled ? ':off' : '')), $$('.topbar [data-import]').map((b) => b.textContent.trim() + (b.disabled ? ':off' : ''))];`,
     [['새로 만들기', '열기:off', '저장:off'], ['그림 불러오기', '레이어 파일', '시트 불러오기', '다른 캐릭터에서']]);
   await check('editor: the 캐릭터 tab is a placeholder, and back', editor, `$('[data-editor-tab=character]').click(); await wait(150); const placeholder = [shown($('[data-pane=character]')), $$('[data-pane=slots]').length]; $('[data-editor-tab=parts]').click(); await wait(150); return [$$('[data-editor-tab]').map((e) => e.textContent.trim()), placeholder, $$('[data-pane]').length];`,
@@ -293,6 +298,10 @@ try {
   await check('placement: two parts get drawn rows, front-most on top, with thumbnails', editor, `await twoParts(); return [st().drawn, st().selected, rows(), [row('body').dataset.empty, row('head').dataset.empty], thumb('head'), thumb('body'), ['head', 'body'].map((id) => row(id).querySelector('.part-label').textContent.trim()), text('[data-requirements]')];`,
     [['body', 'head'], 'head', ['head', 'body'], ['false', 'false'], [28, 28, true], [36, 60, true], ['머리', '몸'], '필수 몸 ✓ 발 없음 (선택) 머리 ✓']);
   await check('placement: the canvas draws them back to front over the checkerboard', editor, `return [art(40, 44), art(32, 90), art(0, 0) === art(8, 0), art(0, 0) !== art(4, 0)];`, ['0,0,255,255', '255,0,0,255', true, true]);
+  // The preview (#26 F): the pet's renderer drawing the built draft.
+  await check('preview: drawn parts show in the preview; a draft that cannot be built keeps the picture and says why', editor, `await wait(400); const c = $('[data-preview-canvas]'); const drawn = [shown(c), previewInk() > 0, $$('[data-preview-problem]').length];
+    __editorTest.setPart('head', rgba(0, 0, 0, 0, [0, 0, 0])); await wait(400); const broken = [shown(c), previewInk() > 0, text('[data-preview-problem]')]; undoButton().click(); await wait(400); return [drawn, broken, $$('[data-preview-problem]').length];`,
+    [[true, true, 0], [true, true, '머리 부위를 그리거나, 몸을 한 덩어리로 정해 주세요'], 0]);
   await check('placement: the selected part has a 1px outline', editor, `const o = $('[data-overlay]'); return [o.dataset.selection, outline(34, 20), outline(34, 20, 1)];`, ['34,20,62,48', true, false]);
   await check('placement: clicking a layer row selects its part', editor, `pickRow('body'); await wait(80); return [st().selected, $('[data-overlay]').dataset.selection, $$('[data-layer] [data-pick][aria-pressed=true]').map((e) => e.closest('[data-layer]').dataset.layer)];`, ['body', '30,40,66,100', ['body']]);
   await check('placement: arrows move 1px, Shift+arrows 8px', editor, `key('ArrowRight'); key('ArrowRight'); key('ArrowRight'); key('ArrowDown', { shiftKey: true }); key('ArrowLeft'); await wait(80); return [box('body'), $('[data-overlay]').dataset.selection];`, [[32, 48, 68, 108], '32,48,68,108']);
@@ -440,6 +449,8 @@ try {
   await check('sheet: one row per action, the empty cell left out, 120ms frames with touch boxes from the outline', editor, `__editorTest.reset(); await wait(30); const r = await __editorTest.importSheet(await sheetBytes(), GRID, ROWS, 'right'); await wait(80); const c = st().clips;
     return [r, Object.keys(c).sort(), ['idle', 'walk', 'patted', 'sleep'].map((n) => c[n].frames), c.walk.ms, c.idle.loopFrom, c.idle.hit[0], c.walk.hit.length, c.walk.facing, c.idle.facing, st().canvas, text('[data-notice]')];`,
     ['ok', ['idle', 'patted', 'sleep', 'walk'], [2, 4, 2, 2], [120, 120, 120, 120], 0, HIT, 4, 'right', null, { w: 96, h: 112 }, 'sheet.png에서 동작 4개(프레임 10장)를 넣었어요']);
+  await check('preview: with the sheet in, 쓰다듬기 shows its own frames, not the idle ones', editor, `await wait(400); const idle = [previewHas('#4080ff'), previewHas('#ff8040')]; await previewState('patted'); const patted = [previewHas('#4080ff'), previewHas('#ff8040')]; await previewState('idle'); return [idle, patted];`,
+    [[true, false], [false, true]]);
   await check('sheet: one undo takes all four clips away, redo brings them back', editor, `undoButton().click(); await wait(80); const undone = [Object.keys(st().clips), st().canUndo]; $('[data-history=redo]').click(); await wait(80); return [undone, Object.keys(st().clips).length];`,
     [[[], false], 4]);
   await check('sheet: cells bigger than the canvas grow it first, past the limits it is refused', editor, `__editorTest.reset(); await wait(30); const grid = { ...GRID, cellW: 120, cellH: 120 };

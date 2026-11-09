@@ -12,15 +12,18 @@
   import { importLayered, importSheet, imports } from './imports.svelte';
   import LayerPanel from './LayerPanel.svelte';
   import PartProps from './PartProps.svelte';
+  import Preview from './Preview.svelte';
   import SheetDialog from './SheetDialog.svelte';
   import { notice } from './pictures.svelte';
+  import { CLIP_LABELS, CLIP_NAMES } from '../../domain/character/clips';
   import { fromTemplate, TEMPLATES, type TemplateId } from '../../domain/character/standard';
 
   // The editor's frame (#26 C): top bar, 부위/캐릭터 tabs, and three panes —
   // 부위 목록, 캔버스, 미리보기. Placing parts and undo are #58 (draft.svelte.ts);
   // bringing pictures in is #57 (불러오기, 새로 만들기); free parts, the part
-  // properties, the canvas size and the starter templates are #71; opening,
-  // preview and saving come in later issues, their buttons disabled until then.
+  // properties, the canvas size and the starter templates are #71; the preview
+  // is #26 (Preview.svelte, the pet's renderer); opening
+  // and saving come in later issues, their buttons disabled until then.
 
   const TABS = [
     { id: 'parts', label: '부위' },
@@ -30,6 +33,12 @@
   let characterCount = $state<number | null>(null);
   let zoom = $state<Zoom>(DEFAULT_ZOOM);
   let guides = $state<Guides>({ border: true, feet: true, head: true });
+  // The state the preview plays; the 동작 tab (#26) will choose it there.
+  // Walking shows as walkL / walkR, one each way.
+  const PREVIEW_STATES = CLIP_NAMES.flatMap((name) =>
+    name === 'walk' ? [{ id: 'walkL', label: `${CLIP_LABELS.walk} ←` }, { id: 'walkR', label: `${CLIP_LABELS.walk} →` }] : [{ id: name, label: CLIP_LABELS[name] }]
+  );
+  let previewState = $state('idle');
   // 새로 만들기: a starter template (an empty list of parts on a canvas of its
   // proportions), or an existing character.
   let newMenu = $state(false);
@@ -124,8 +133,14 @@
 
       <section class="pane preview" data-pane="preview" aria-labelledby="preview-title">
         <h2 id="preview-title">미리보기</h2>
+        <label class="preview-state">
+          <span>상태</span>
+          <select data-preview-state bind:value={previewState}>
+            {#each PREVIEW_STATES as s (s.id)}<option value={s.id}>{s.label}</option>{/each}
+          </select>
+        </label>
         <div class="preview-frame" data-preview-frame>
-          <EmptyState text="부위를 넣으면 여기서 움직여요" />
+          <Preview draft={editor.draft} state={previewState} />
         </div>
       </section>
     </main>
@@ -224,11 +239,15 @@
   .notice { margin: 0; min-height: 1.5em; padding: 0 var(--space-2); font: var(--type-small) var(--font-small); color: var(--color-focus); }
   .stage-well { flex: 1; min-height: 0; display: grid; place-items: center; overflow: auto; background: var(--color-well); }
 
+  .preview-state { display: flex; align-items: center; gap: var(--space-1); margin: var(--space-2) var(--space-2) 0; font: var(--type-small) var(--font-small); color: var(--color-ink-2); }
+  .preview-state select { flex: 1; min-width: 0; font: var(--type-small) var(--font-small); color: var(--color-ink); background: var(--color-well); border: var(--stroke-frame) solid var(--color-shadow); border-radius: 0; padding: 2px; }
+  .preview-state select:focus-visible { outline: var(--stroke-frame) solid var(--color-goal); outline-offset: -2px; }
   .preview-frame {
     flex: 1;
+    min-height: 0;
     margin: var(--space-2);
-    display: grid;
-    place-items: center;
+    display: flex;
+    flex-direction: column;
     background: var(--color-well);
     border: var(--stroke-frame) dashed var(--color-edge-lo);
   }
