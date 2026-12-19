@@ -1,20 +1,23 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { CLIP_LABELS, CLIP_NAMES, hitColor } from '../../domain/character/clips';
-  import { editor, setClip } from './draft.svelte';
+  import { CLIP_LABELS, CLIP_NAMES } from '../../domain/character/clips';
+  import { editor, setClip, swapColors } from './draft.svelte';
   import FrameCanvas from './FrameCanvas.svelte';
-  import { addHitName, chooseArea, chosenBox, clipKind, clipNow, deleteChosenBox, frameNow, framesOnly, hitAreas, hitOnAllFrames, motion, previewState, selectClip, setTool, SPEEDS, step, stop, togglePlay } from './motion.svelte';
+  import { chosenBox, clipKind, clipNow, deleteChosenBox, frameNow, framesOnly, motion, previewState, selectClip, setTool, SPEEDS, step, stop, togglePlay, TOOLS } from './motion.svelte';
   import PalettePanel from './PalettePanel.svelte';
   import Preview from './Preview.svelte';
   import Timeline from './Timeline.svelte';
+  import ToolBar from './ToolBar.svelte';
 
   // The 동작 tab (#26): the actions on the left (frames, the template, or no
   // frames for a character drawn as frames only), the frame canvas with its
   // onion skin in the middle, the palette (PalettePanel) under the actions, the preview on the right, the frames below.
   // Space plays and stops, , and . step a frame back and forth; they act
   // only while this tab is shown, and not in a text field. Playback stops
-  // when the tab goes. H switches the canvas between viewing and the 터치 영역
-  // tool (#26 N); with it, Delete takes the chosen box away and Esc lets it go.
+  // when the tab goes. The canvas tools (ToolBar.svelte) have Pixelorama's
+  // keys: P 연필, E 지우개, B 채우기, O 스포이트, L 직선, S 사각형, H 터치 영역;
+  // X swaps the two colours. With 터치 영역, Delete takes the chosen box away
+  // and Esc lets it go.
 
   let { zoom }: { zoom: number } = $props();
 
@@ -27,21 +30,12 @@
     if (e.key === ' ') togglePlay();
     else if (e.key === ',') step(-1);
     else if (e.key === '.') step(1);
-    else if (e.key.toLowerCase() === 'h' && !e.shiftKey && clip) setTool(motion.tool === 'hit' ? 'view' : 'hit');
+    else if (!e.shiftKey && clip && TOOLS.some((t) => t.key === e.key.toLowerCase())) setTool(TOOLS.find((t) => t.key === e.key.toLowerCase())!.id);
+    else if (e.key.toLowerCase() === 'x' && !e.shiftKey) swapColors();
     else if ((e.key === 'Delete' || e.key === 'Backspace') && motion.tool === 'hit' && chosenBox()) deleteChosenBox();
     else if (e.key === 'Escape' && motion.tool === 'hit' && chosenBox()) motion.hit.box = null;
     else return;
     e.preventDefault();
-  };
-
-  // A name typed for a new area: Enter adds it and chooses it.
-  let newName = $state('');
-  let nameError = $state(false);
-  const onnamekey = (e: KeyboardEvent) => {
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    nameError = !addHitName(newName.trim());
-    if (!nameError) newName = '';
   };
 
   onDestroy(stop);
@@ -86,24 +80,7 @@
         {/each}
       </span>
     </div>
-    <div class="playbar" role="toolbar" aria-label="도구">
-      <span class="group" role="radiogroup" aria-label="캔버스 도구">
-        <button type="button" class="toggle" role="radio" data-tool="view" aria-checked={motion.tool === 'view'} onclick={() => setTool('view')}>보기</button>
-        <button type="button" class="toggle" role="radio" data-tool="hit" aria-checked={motion.tool === 'hit'} disabled={!clip} onclick={() => setTool('hit')} title="프레임마다 터치 상자를 그려요 (H)">터치 영역</button>
-      </span>
-      {#if motion.tool === 'hit' && clip}
-        <span class="group" role="radiogroup" aria-label="터치 영역">
-          {#each hitAreas() as area (area)}
-            <button type="button" class="toggle" role="radio" data-hit-choose={area} aria-checked={motion.hit.area === area} onclick={() => chooseArea(area)}>
-              <i class="swatch" style:background={hitColor(area)}></i>{area}
-            </button>
-          {/each}
-        </span>
-        <input class="name" class:bad={nameError} data-hit-name bind:value={newName} onkeydown={onnamekey} oninput={() => (nameError = false)} placeholder="+ 이름" maxlength="16" title="영어 소문자로 시작하는 이름(16자까지)을 쓰고 Enter" aria-label="터치 영역 더하기" />
-        <button type="button" class="toggle" data-hit-delete disabled={!chosenBox()} onclick={deleteChosenBox} title="고른 상자를 지워요 (Delete)">상자 지우기</button>
-        <button type="button" class="toggle" data-hit-all onclick={hitOnAllFrames} title="이 프레임의 상자를 모든 프레임에 똑같이 넣어요">모든 프레임에 적용</button>
-      {/if}
-    </div>
+    <ToolBar />
     <FrameCanvas {zoom} />
     {#if motion.tool === 'hit' && clip}
       <p class="hint" data-hit-hint>빈 곳을 끌어 상자를 그려요 · 가운데를 끌면 옮기고 모서리를 끌면 크기를 바꿔요 · Delete로 지워요</p>
@@ -206,18 +183,7 @@
   .toggle:disabled { opacity: 0.5; cursor: default; }
   .toggle[aria-pressed='true'], .toggle[aria-checked='true'] { color: var(--color-well); background: var(--color-focus); }
   .toggle:focus-visible, .reset:focus-visible { outline: var(--stroke-frame) solid var(--color-goal); outline-offset: -2px; }
-  .swatch { display: inline-block; width: 8px; height: 8px; margin-right: 4px; vertical-align: middle; border: 1px solid var(--color-shadow); }
-  .name {
-    width: 72px;
-    font: var(--type-small) var(--font-small);
-    color: var(--color-ink);
-    background: var(--color-well);
-    border: var(--stroke-frame) solid var(--color-shadow);
-    border-radius: 0;
-    padding: 2px var(--space-1);
-  }
-  .name.bad { border-color: var(--color-long); }
-  .hint { margin: 0; padding: var(--space-1) var(--space-2); font: var(--type-small) var(--font-small); color: var(--color-muted); }
+    .hint { margin: 0; padding: var(--space-1) var(--space-2); font: var(--type-small) var(--font-small); color: var(--color-muted); }
   .preview-frame {
     flex: 1;
     min-height: 0;

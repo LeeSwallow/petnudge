@@ -26,7 +26,8 @@ import type { ImportedImage, ImportedLayers, ImportedPalette, TestImportKind } f
 // `importPalette(name, bytes)`: a palette file (.hex, .gpl, .png) read by main and taken as the palette.
 // `motion` reads the 동작 tab (the action, its frame, playback, the onion
 // frames drawn); `selectClip` / `selectFrame` choose there as a click does;
-// `drawHit` adds a touch box to an area of the frame shown, as a drag there does.
+// `drawHit` adds a touch box to an area of the frame shown, as a drag there does;
+// `framePixel` reads a pixel of an action's frame (what the pixel tools paint).
 
 export type EditorTestHooks = {
   // `rgba`: canvas w×h×4 bytes, row by row; `variant` puts it in a variant of the part.
@@ -40,6 +41,7 @@ export type EditorTestHooks = {
   selectClip(name: ClipName): void;
   selectFrame(i: number): void;
   drawHit(area: string, box: Box): void;
+  framePixel(name: ClipName, i: number, x: number, y: number): number;
   // One pixel of a part (at rest), or of the underlay's uncut rest, as 0xAABBGGRR (0 when none).
   pixel(id: string, x: number, y: number): number;
   underlayPixel(x: number, y: number): number;
@@ -130,6 +132,7 @@ export const installTestHooks = (target: Window = window) => {
     selectClip: (name) => selectClip(name),
     selectFrame: (i) => selectFrame(i),
     drawHit: (area, box) => setHitNow(area, [...(hitNow()[area] ?? []), box]),
+    framePixel: (name, i, x, y) => editor.clip(name)?.frames[i]?.pixels.data[y * editor.draft.canvas.w + x] ?? 0,
     pixel: (id, x, y) => editor.draft.parts.find((p) => p.id === id)?.pixels.data[y * editor.draft.canvas.w + x] ?? 0,
     underlayPixel: (x, y) => editor.underlay?.rest.data[y * editor.draft.canvas.w + x] ?? 0,
     state: () => {

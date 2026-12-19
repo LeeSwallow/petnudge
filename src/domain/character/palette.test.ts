@@ -59,6 +59,10 @@ describe('palette files', () => {
   it('reads .gpl after its header', () => {
     expect(parsePalette('a.gpl', 'GIMP Palette\nName: x\nColumns: 4\n#\n255   0   0\tRed\n')).toEqual(['#ff0000']);
   });
+  it('leaves out fully transparent colours (the eraser is its own chip)', () => {
+    expect(parsePalette('a.hex', 'ff000000\n00ff00\n0000ff80\n')).toEqual(['#00ff00', '#0000ff80']);
+    expect(() => parsePalette('a.hex', 'ff000000\n')).toThrow('a.hex');
+  });
   it('throws for neither', () => {
     expect(() => parsePalette('a.txt', 'hello there')).toThrow('a.txt');
     expect(() => parsePalette('a.hex', '')).toThrow();

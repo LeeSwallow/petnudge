@@ -3,14 +3,15 @@
   import { MAX_COLORS } from '../../domain/character/palette';
   import { notice } from './pictures.svelte';
   import { editor, setColors, swapColors, togglePaletteOnly } from './draft.svelte';
-  import { addNewColor, editColor, exportPalette, gatherColors, importPalette, moveSlot, removeSlot } from './palette.svelte';
+  import { acceptOffer, addNewColor, dismissOffer, editColor, exportPalette, gatherColors, importPalette, moveSlot, offer, removeSlot } from './palette.svelte';
 
   // The palette panel (#26), after Pixelorama and Piskel: a row of colour
   // chips, the first being transparent (the eraser). Left click makes a chip
   // the main colour, right click the second colour; a double click types its
   // hex; drag a chip to reorder. ＋ adds a chip, － takes the main one out.
   // "그림에서 다시 모으기" refills the chips from the pictures. 불러오기 reads a
-  // .hex, .gpl or .png; 내보내기 writes a .hex or .gpl.
+  // .hex, .gpl or .png; 내보내기 writes a .hex or .gpl. A colour the picker
+  // took from outside the palette (팔레트 밖 색 막기 on) asks above the chips.
 
   const chips = $derived(editor.palette);
   const colors = $derived(editor.colors);
@@ -63,6 +64,13 @@
     </button>
     <small>왼쪽 클릭 주 색 · 오른쪽 클릭 보조 색 · 두 번 클릭 고치기</small>
   </div>
+  {#if offer.hex}
+    <p class="offer" data-palette-offer={offer.hex}>
+      <i style:background={offer.hex}></i><span>팔레트에 더할까요?</span>
+      <button type="button" class="tool" data-palette-offer-add onclick={acceptOffer} title="{offer.hex}를 팔레트에 더하고 {offer.which === 'primary' ? '주 색' : '보조 색'}으로 골라요">더하기</button>
+      <button type="button" class="tool" data-palette-offer-no onclick={dismissOffer} aria-label="더하지 않기" title="더하지 않아요">✕</button>
+    </p>
+  {/if}
   <ol class="chips" data-chips>
     {#each [0, ...chips.map((_, i) => i + 1)] as slot (slot)}
       <li>
@@ -148,6 +156,9 @@
   .main { left: 0; top: 0; z-index: 1; }
   .second { right: 0; bottom: 0; }
   .clear, .chip.clear { background: repeating-conic-gradient(#3a2f4f 0% 25%, #2f2642 0% 50%) 0 0 / 8px 8px; }
+  .offer { display: flex; align-items: center; gap: var(--space-1); margin: 0; padding: 0 var(--space-2); font: var(--type-small) var(--font-small); color: var(--color-ink); }
+  .offer i { width: 12px; height: 12px; flex: none; border: 1px solid var(--color-shadow); }
+  .offer span { flex: 1; }
   .chips { list-style: none; margin: 0; padding: 0 var(--space-2); display: grid; grid-template-columns: repeat(auto-fill, 18px); gap: 2px; }
   .chip { display: block; width: 18px; height: 18px; padding: 0; border: 1px solid var(--color-shadow); border-radius: 0; cursor: pointer; }
   .chip[aria-pressed='true'] { outline: 2px solid var(--color-focus); outline-offset: 1px; }

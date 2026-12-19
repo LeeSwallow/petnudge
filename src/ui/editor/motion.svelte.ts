@@ -12,11 +12,26 @@ import { editClip, editor } from './draft.svelte';
 //   motion.playing / motion.speed
 //   motion.onion                 { on, count: 1–3 frames each way, next: the frames after too }
 //   motion.walkWay               which way the preview walks: 'L' (walkL) or 'R'
-//   motion.tool                  the canvas tool: 'view', or 'hit' (터치 영역, H) to draw touch boxes
+//   motion.tool                  the canvas tool (TOOLS; 연필 by default): a pixel tool, or 'hit'
+//                                (터치 영역, H) to draw touch boxes
+//   motion.paint                 the pixel tools' options: { perfect: 픽셀 퍼펙트 (연필, 지우개),
+//                                mirror: 좌우 대칭 (연필, 지우개, 채우기), fill: 'area' | 'all', rectFilled }
 //   motion.hit                   { area: where new boxes go, box: the chosen box (its index in
 //                                that area, on the frame shown) or null, names: areas the user added }
 
 export const SPEEDS = [0.5, 1, 2] as const;
+
+// The canvas tools and their keys (Pixelorama's).
+export const TOOLS = [
+  { id: 'pencil', label: '연필', key: 'p' },
+  { id: 'eraser', label: '지우개', key: 'e' },
+  { id: 'fill', label: '채우기', key: 'b' },
+  { id: 'picker', label: '스포이트', key: 'o' },
+  { id: 'line', label: '직선', key: 'l' },
+  { id: 'rect', label: '사각형', key: 's' },
+  { id: 'hit', label: '터치 영역', key: 'h' }
+] as const;
+export type Tool = (typeof TOOLS)[number]['id'];
 export type Speed = (typeof SPEEDS)[number];
 
 export const motion = $state({
@@ -26,7 +41,8 @@ export const motion = $state({
   speed: 1 as Speed,
   onion: { on: true, count: 1 as 1 | 2 | 3, next: false },
   walkWay: 'L' as 'L' | 'R',
-  tool: 'view' as 'view' | 'hit',
+  tool: 'pencil' as Tool,
+  paint: { perfect: true, mirror: false, fill: 'area' as 'area' | 'all', rectFilled: false },
   hit: { area: 'head' as string, box: null as number | null, names: [] as string[] }
 });
 
@@ -120,7 +136,7 @@ export const hitAreas = (): string[] => {
 export const hitNow = (): Record<string, Box[]> => clipNow()?.frames[frameNow()]?.hit ?? {};
 export const chosenBox = (): Box | undefined => (motion.hit.box === null ? undefined : hitNow()[motion.hit.area]?.[motion.hit.box]);
 
-export const setTool = (tool: 'view' | 'hit') => {
+export const setTool = (tool: Tool) => {
   motion.tool = tool;
   motion.hit.box = null;
 };

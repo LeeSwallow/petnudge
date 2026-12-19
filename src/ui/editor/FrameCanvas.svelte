@@ -1,10 +1,13 @@
 <script lang="ts">
-  import { dragBox, hitColor, type BoxHandle } from '../../domain/character/clips';
+  import { dragBox, hitColor, type BoxHandle, type ClipName } from '../../domain/character/clips';
   import type { Box } from '../../domain/character/pack';
+  import { fill, moveStroke, pick, renderStroke, startStroke, type Stroke } from '../../domain/character/paint';
   import type { Pixels } from '../../domain/character/pixels';
   import { composite } from '../../domain/character/placement';
   import { dragOffset, drawChecker, imageOf, pixelAt } from './canvas';
-  import { editor } from './draft.svelte';
+  import { editor, paintFrame } from './draft.svelte';
+  import { HANDLE, handlesOf, onHandle } from './handles';
+  import { pickColor, slotColor } from './palette.svelte';
   import { chosenBox, clipNow, frameNow, framesOnly, hitNow, motion, onionNow, setHitNow, stop } from './motion.svelte';
 
   // The 동작 tab's canvas (#26): the frame shown, at the largest whole-number
@@ -19,7 +22,17 @@
   // a 1px solid outline; the chosen box 40% with corner handles. With the
   // 터치 영역 tool (H) a drag on an empty spot draws a box for the area chosen,
   // a drag on a box moves it, on a handle resizes it; one drag is one undo
-  // step. With any other tool the boxes show as faint outlines only.
+  // step. With any other tool the boxes show as faint outlines only. A box
+  // too small to keep its middle free of the handles moves by any press.
+  //
+  // The pixel tools (paint.ts) paint the frame shown: left button with the main
+  // colour, right with the second; 지우개 always erases. A stroke of 연필 or
+  // 지우개 gathers the pixels passed (the gaps between moves filled in), makes
+  // them pixel-perfect when that is on, and paints them again over the frame as
+  // it was when the stroke began, so a corner taken back leaves nothing behind.
+  // Shift turns 연필 into a line; Alt+click picks a colour with any tool. Each
+  // stroke is one undo step; nothing is painted while playing, and the frame's
+  // touch boxes stay as they are.
 
   let { zoom: maxZoom }: { zoom: number } = $props();
 
@@ -30,7 +43,6 @@
   const FILL = 0.25;
   const CHOSEN = 0.4;
   const FAINT = 0.35;
-  const HANDLE = 6;
 
   let art = $state<HTMLCanvasElement>();
   let grid = $state<HTMLCanvasElement>();
@@ -96,13 +108,8 @@
 
   // The touch boxes, in screen pixels: the chosen one last, over the others.
   const editing = $derived(motion.tool === 'hit' && Boolean(clip));
+  const painting = $derived(motion.tool !== 'hit' && Boolean(clip));
   const screenBox = (b: Box, z: number) => [b[0] * z, b[1] * z, (b[2] - b[0]) * z, (b[3] - b[1]) * z] as const;
-  // The handles sit inside the corners, so a box on the canvas edge keeps them.
-  const handles = (b: Box, z: number): [Exclude<BoxHandle, 'move'>, number, number][] => {
-    const [x, y, w, h] = screenBox(b, z);
-    const s = Math.min(HANDLE, w, h);
-    return [['nw', x, y], ['ne', x + w - s, y], ['sw', x, y + h - s], ['se', x + w - s, y + h - s]];
-  };
   $effect(() => {
     const ctx = hits?.getContext('2d');
     if (!ctx) return;
@@ -129,12 +136,11 @@
     const color = hitColor(motion.hit.area);
     draw(chosen, color, CHOSEN);
     ctx.globalAlpha = 1;
-    const s = Math.min(HANDLE, (chosen[2] - chosen[0]) * z, (chosen[3] - chosen[1]) * z);
     for (const [, x, y] of handles(chosen, z)) {
       ctx.fillStyle = '#0b0918';
-      ctx.fillRect(x, y, s, s);
+      ctx.fillRect(x, y, HANDLE, HANDLE);
       ctx.fillStyle = color;
-      ctx.fillRect(x + 1, y + 1, s - 2, s - 2);
+      ctx.fillRect(x + 1, y + 1, HANDLE - 2, HANDLE - 2);
     }
   });
 
@@ -143,8 +149,8 @@
   const under = (sx: number, sy: number): { area: string; index: number; handle: BoxHandle } | null => {
     const chosen = chosenBox();
     if (chosen && motion.hit.box !== null) {
-      for (const [handle, x, y] of handles(chosen, zoom).reverse()) {
-        if (sx >= x - 2 && sx < x + HANDLE + 2 && sy >= y - 2 && sy < y + HANDLE + 2) return { area: motion.hit.area, index: motion.hit.box, handle };
+      for (const [handle, x, y] of handlesOf(chosen, zoom).reverse()) {
+        if (onHandle([x, y], sx, sy)) return { area: motion.hit.area, index: motion.hit.box, handle };
       }
     }
     const [px, py] = [Math.floor(sx / zoom), Math.floor(sy / zoom)];
@@ -168,15 +174,58 @@
     const r = hits!.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   };
-  const onpointerdown = (e: PointerEvent) => {
-    if (e.button !== 0 || !hits || !editing) return;
-    e.preventDefault();
-    if (motion.playing) stop();
+  const capture = (e: PointerEvent) => {
     try {
-      hits.setPointerCapture(e.pointerId);
+      hits!.setPointerCapture(e.pointerId);
     } catch {
       // a synthetic pointer (the editor check) cannot be captured
     }
+  };
+
+  // The stroke under way (paint.ts) and where it paints.
+  let stroke: (Stroke & { clip: ClipName; frame: number; id: string }) | null = null;
+  let strokes = 0;
+  const MIRRORED = new Set(['pencil', 'eraser', 'fill']);
+
+  const paintStroke = (s: NonNullable<typeof stroke>) => paintFrame(s.clip, s.frame, renderStroke(s), s.id);
+  const paintDown = (e: PointerEvent) => {
+    const frame = clip?.frames[index];
+    if (!frame || motion.playing || (e.button !== 0 && e.button !== 2)) return;
+    e.preventDefault();
+    const at = pixelAt(e.clientX, e.clientY, hits!.getBoundingClientRect(), zoom);
+    const which = e.button === 2 ? 'secondary' : 'primary';
+    if (e.altKey || motion.tool === 'picker') {
+      pickColor(pick(frame.pixels, at), which);
+      return;
+    }
+    const tool = motion.tool === 'pencil' && e.shiftKey ? 'line' : motion.tool;
+    const color = tool === 'eraser' ? 0 : slotColor(editor.colors[which]);
+    const { perfect, mirror, fill: mode, rectFilled } = motion.paint;
+    const mirrored = mirror && MIRRORED.has(motion.tool) ? { x: true } : undefined;
+    const id = `${motion.clip}:${index}:${++strokes}`;
+    if (tool === 'fill') {
+      paintFrame(motion.clip, index, fill(frame.pixels, at, color, mode, mirrored), id);
+      return;
+    }
+    if (tool === 'picker' || tool === 'hit') return;
+    capture(e);
+    stroke = { ...startStroke({ kind: tool, base: frame.pixels, color, mirror: mirrored, perfect, filled: rectFilled }, at), clip: motion.clip, frame: index, id };
+    paintStroke(stroke);
+  };
+  const paintMove = (e: PointerEvent) => {
+    if (!stroke) return;
+    const at = pixelAt(e.clientX, e.clientY, hits!.getBoundingClientRect(), zoom);
+    stroke = { ...stroke, ...moveStroke(stroke, at) };
+    paintStroke(stroke);
+  };
+
+  const onpointerdown = (e: PointerEvent) => {
+    if (!hits) return;
+    if (painting || (e.altKey && clip)) return paintDown(e);
+    if (e.button !== 0 || !editing) return;
+    e.preventDefault();
+    if (motion.playing) stop();
+    capture(e);
     const id = `hit:${++drags}`;
     const found = under(...(local(e) as [number, number]));
     if (found) {
@@ -192,6 +241,7 @@
     drag = { kind: 'new', area, base: [...(hitNow()[area] ?? [])], from: p, to: p, id };
   };
   const onpointermove = (e: PointerEvent) => {
+    if (hits && stroke) return paintMove(e);
     if (!hits || !editing) return;
     if (!drag) {
       const found = under(...(local(e) as [number, number]));
@@ -218,6 +268,7 @@
   };
   const onpointerup = () => {
     drag = null;
+    stroke = null;
   };
 </script>
 
@@ -245,9 +296,10 @@
       data-hit-box={motion.hit.box ?? ''}
       width={W * zoom}
       height={H * zoom}
-      style:cursor={editing ? cursor : null}
-      aria-label="터치 상자"
+      style:cursor={editing ? cursor : painting ? 'crosshair' : null}
+      aria-label={editing ? '터치 상자' : '그리기'}
       {onpointerdown}
+      oncontextmenu={(e) => e.preventDefault()}
       {onpointermove}
       {onpointerup}
       onpointercancel={onpointerup}
@@ -263,4 +315,5 @@
   canvas { display: block; image-rendering: pixelated; }
   .grid, .hits { position: absolute; inset: 0; }
   .grid { pointer-events: none; }
+  .hits { touch-action: none; }
 </style>

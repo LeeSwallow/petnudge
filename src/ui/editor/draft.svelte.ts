@@ -41,6 +41,7 @@ import { groundOf } from '../../domain/character/sheet';
 //   copyParts(from, ids)      another character's parts, one step
 //   setClip(name, clip | undefined)  an action's frame clip, or none (back to the template)
 //   editClip(name, change, how?)  change an existing clip (clips.ts: moveFrame, setFrameMs…)
+//   paintFrame(name, i, pixels, strokeId)  a frame's picture painted over; one stroke one step
 //   importSheetRows(rows, canvas?)  sheet rows as clips, one row one action, standing on the
 //                             parts' ground; the canvas grows first when given. All one step.
 //   replaceDraft(draft)       a whole new draft (새로 만들기), one step, so it can be undone;
@@ -58,7 +59,8 @@ import { groundOf } from '../../domain/character/sheet';
 //   setPalette(colors | undefined)  one step; undefined: back to the pictures' colours
 //   editor.colors     { primary, secondary } — slots in the colour row: 0 is transparent (the
 //                     eraser), n is palette[n - 1]; secondary starts at 0
-//   editor.paletteOnly  keep drawing to the palette's colours (default on; Task 12 reads it)
+//   editor.paletteOnly  keep drawing to the palette's colours (default on): the picker asks
+//                     before it adds a colour from outside the palette (palette.svelte.ts)
 // swapColors(), setColors(change) and togglePaletteOnly() are view state: no undo, not saved.
 // Not undoable, not saved (view state of this window): select, setHover,
 // toggleHidden, toggleLocked, toggleUnderlay (editor.underlayShown);
@@ -247,6 +249,23 @@ export const setClip = (name: ClipName, clip: Clip | undefined) => commit(withCl
 export const editClip = (name: ClipName, change: (clip: Clip) => Clip, how?: RecordOptions) => {
   const clip = draft().clips?.[name];
   if (clip) commit(withClip(draft(), name, change(clip)), how);
+};
+
+// A frame's picture painted over (paint.ts); its touch boxes stay. One stroke
+// (the same `strokeId`) is one undo step; a stroke that changes nothing adds
+// none. The first paint also fixes the palette as it is shown: chips gathered
+// from the pictures would reorder as colours are used, and the chosen slots
+// would point at other colours.
+export const paintFrame = (name: ClipName, i: number, pixels: Pixels, strokeId: string) => {
+  const d = draft();
+  const clip = d.clips?.[name];
+  const frame = clip?.frames[i];
+  if (!clip || !frame) return;
+  const merge = `paint:${strokeId}`;
+  const same = frame.pixels.data.length === pixels.data.length && frame.pixels.data.every((p, k) => p === pixels.data[k]);
+  if (same && history.merge?.key !== merge) return;
+  const fixed = d.palette ? d : { ...d, palette: paletteOf(d) };
+  commit(withClip(fixed, name, { ...clip, frames: clip.frames.map((f, k) => (k === i ? { ...f, pixels } : f)) }), { merge, window: Infinity });
 };
 
 export type SheetRow = { name: ClipName; cells: Pixels[]; facing?: 'left' | 'right' };

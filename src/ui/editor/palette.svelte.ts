@@ -1,5 +1,6 @@
 import type { ImportedPalette } from '../../domain/character-editor/ipc';
 import { addColor, formatPalette, MAX_COLORS, moveColor, paletteFromImage, parsePalette, removeColor } from '../../domain/character/palette';
+import { hexToPixel, pixelToHex } from '../../domain/character/pixels';
 import { editorApi, logEditorError } from './api';
 import { editor, setColors, setPalette } from './draft.svelte';
 import { notice } from './pictures.svelte';
@@ -57,6 +58,53 @@ export const moveSlot = (from: number, to: number) => {
   const { primary, secondary } = editor.colors;
   const follow = (s: number) => (s === from ? to : s === 0 ? 0 : from < to ? (s > from && s <= to ? s - 1 : s) : s >= to && s < from ? s + 1 : s);
   setColors({ primary: follow(primary), secondary: follow(secondary) });
+};
+
+// The colour a slot draws with, as a pixel: 0 (transparent) for slot 0, and
+// for a slot past the last chip the last chip (none left: transparent).
+export const slotColor = (slot: number): number => {
+  const palette = editor.palette;
+  const n = Math.max(0, Math.min(slot, palette.length));
+  return n ? hexToPixel(palette[n - 1]) : 0;
+};
+
+// The picker's question (#26): a colour picked from outside the palette while
+// 팔레트 밖 색 막기 is on waits here for 더하기, shown above the chips.
+type Which = 'primary' | 'secondary';
+export const offer = $state({ hex: '', which: 'primary' as Which });
+
+const addPicked = (hex: string, which: Which) => {
+  const next = addColor(editor.palette, hex);
+  if (next === editor.palette) {
+    notice.text = `색은 ${MAX_COLORS}개까지예요`;
+    return;
+  }
+  setPalette(next);
+  setColors({ [which]: next.length });
+};
+
+// A colour picked off a frame (스포이트, Alt+click) becomes the main colour,
+// or the second one (right click). One from outside the palette is asked
+// about while 팔레트 밖 색 막기 is on, else added to the palette.
+export const pickColor = (pixel: number, which: Which) => {
+  offer.hex = '';
+  if (!(pixel >>> 24)) {
+    setColors({ [which]: 0 });
+    return;
+  }
+  const hex = pixelToHex(pixel);
+  const at = editor.palette.indexOf(hex);
+  if (at >= 0) setColors({ [which]: at + 1 });
+  else if (editor.paletteOnly) Object.assign(offer, { hex, which });
+  else addPicked(hex, which);
+};
+export const acceptOffer = () => {
+  if (!offer.hex) return;
+  addPicked(offer.hex, offer.which);
+  offer.hex = '';
+};
+export const dismissOffer = () => {
+  offer.hex = '';
 };
 
 // 그림에서 다시 모으기: the chips go back to the colours of the pictures.

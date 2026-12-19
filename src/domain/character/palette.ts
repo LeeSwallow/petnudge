@@ -44,7 +44,9 @@ export const moveColor = (palette: string[], from: number, to: number): string[]
   return [...rest.slice(0, at), palette[from], ...rest.slice(at)];
 };
 
-const unique = (colors: Iterable<string | null>) => [...new Set([...colors].filter((c): c is string => c !== null))];
+// Each colour once; alpha 00 is left out (it would be a transparent chip that is not the eraser).
+const seeThrough = (c: string) => c.length === 9 && c.endsWith('00');
+const unique = (colors: Iterable<string | null>) => [...new Set([...colors].filter((c): c is string => c !== null && !seeThrough(c)))];
 
 // .hex (Lospec: one rrggbb per line, '#' optional) or .gpl (GIMP: a header,
 // then 'R G B name' lines). Judged by what is inside; the name only helps the message.
